@@ -20,4 +20,14 @@ All cards, messages, provider responses and saved files are disposable fixtures.
 
 Acceptance covers greeting action restrictions and alternate replies; regular and legacy message actions; deletion confirmation/cancellation; branching; native editor closure after character deletion; actual JSON and PNG downloads and native reimport; navigation/reload persistence; and mobile overflow. Any JavaScript error, unexpected request, wrong observable outcome or cleanup error fails. `result.json` is written after independent cleanup of the owned browser, listener and ephemeral certificate. Downloaded cards and screenshots contain fixture content only.
 
+## Preview fixture and additional checks
+
+For the current World workspace, use the `private-preview` production artifact and its matching manifest. The native runner accepts a disposable HTTPS certificate only inside its owned test browser; it does not change the OS trust store or production TLS. The preview hostname is mapped to the owned loopback listener. The HTTP `private-local` build registers the application service worker and is not accepted by this isolated native runner.
+
+The fixture encoder includes a scoped Node 24 compatibility workaround for msgpackr 1.10.1. It restores `Buffer.prototype.utf8Write` immediately after encoding.
+
+Run `scripts/qa/profileUiGate.cjs` with the same artifact arguments and a separate report directory for each `QA_BATCH`: `feed`, `private`, `mobile`, and `inflight`. Run `scripts/qa/viewportGate.cjs` with those same arguments and its own report directory for the new-message indicator, hidden-conversation replies, direct-conversation switching, replacement saves with identical IDs after reload, and mobile reload. Use separate runs rather than competing fixture listeners.
+
+A passing viewport run does not establish group switching or replacement-save behavior without reload. The native runner exercises a fresh StreamSaver worker by default; migration from an old worker requires an explicit `QA_UPGRADE_WORKER` fixture and separate evidence. Preserve failed reports as well as passing ones.
+
 This gate does not establish physical-device, Tauri save-dialog or real-provider compatibility. Do not infer exhaustive feature coverage from a passing result. Keep failed attempts and report any remaining acceptance gaps. CI integration and deployment authorization remain separate tasks.

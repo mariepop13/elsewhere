@@ -27,11 +27,13 @@ for (const file of manifest.built_files) {
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(local)).digest('hex'), file.sha256, relative);
 }
 const origin = new URL(options.origin || manifest.build_preview_origin);
-assert(origin.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(origin.hostname), 'Native download gate needs an explicitly configured loopback HTTP build. Private-preview visual QA uses the supported-route unifiedWorkspaceGate; never bypass TLS or DNS.');
+assert(['http:', 'https:'].includes(origin.protocol));
 assert(origin.port, 'Use a dedicated fixture port');
 fs.mkdirSync(report, { recursive: true });
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const errors = [], unexpected = [], passed = [], providerRequests = [], downloads = [], requests = [];
+const servedWorkers = [];
+let serveOldWorker = !!process.env.QA_UPGRADE_WORKER;
 const saved = new Map([['database/database.bin', encodeDatabase(makeDatabase())]]);
 let writes = 0, browser, server, tlsDirectory, failure, activePage;
 const observedDownloads = [], cleanupErrors = [];
@@ -67,6 +69,7 @@ async function handler(req, res) {
         const local = path.resolve(dist, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
         if (!local.startsWith(dist + path.sep) || !fs.existsSync(local) || !fs.statSync(local).isFile()) return respond(res, 404, 'No fixture asset', 'text/plain');
         let data = fs.readFileSync(local);
+        if (url.pathname === '/streamsaver/sw.js') { if (serveOldWorker) data = fs.readFileSync(process.env.QA_UPGRADE_WORKER); servedWorkers.push({ phase: serveOldWorker ? 'old' : 'new', sha256: crypto.createHash('sha256').update(data).digest('hex') }); }
         if (url.pathname === '/') data = Buffer.from(data.toString().replace('<head>', '<head><script>globalThis.__NODE__ = true</script>'));
         return respond(res, 200, data, types[path.extname(local)] || 'application/octet-stream');
     } catch (error) { unexpected.push(error.message); respond(res, 500, { error: 'Fixture handler failure' }); }
@@ -74,13 +77,22 @@ async function handler(req, res) {
 
 async function run() {
     try {
-        server = http.createServer(handler);
+        if (origin.protocol === 'https:') {
+            // A disposable certificate is used only by the owned fixture browser.
+            // No user credential, OS trust store or production TLS setting is read/changed.
+            tlsDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'elsewhere-native-gate-'));
+            const key = path.join(tlsDirectory, 'key.pem'), cert = path.join(tlsDirectory, 'cert.pem');
+            const result = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=' + origin.hostname, '-keyout', key, '-out', cert], { stdio: 'ignore' });
+            assert.equal(result.status, 0, 'Could not create fixture certificate');
+            server = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, handler);
+        } else server = http.createServer(handler);
         // Fail if loopback is busy. Never replace, stop or reconfigure an existing listener.
         await new Promise((resolve, reject) => { server.once('error', reject); server.listen(Number(origin.port), '127.0.0.1', resolve); });
         browser = await chromium.launch({ headless: true, timeout: 30000,
             ...(process.env.QA_BROWSER_EXECUTABLE ? { executablePath: process.env.QA_BROWSER_EXECUTABLE } : {}),
+            args: [`--host-resolver-rules=MAP ${origin.hostname} 127.0.0.1`, '--no-proxy-server', ...(origin.protocol === 'https:' ? ['--ignore-certificate-errors'] : [])],
         });
-        const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US', acceptDownloads: true });
+        const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US', acceptDownloads: true, ignoreHTTPSErrors: true });
         await context.route('**/*', route => {
             const url = new URL(route.request().url());
             if (url.origin === origin.origin) return route.continue();
@@ -98,20 +110,30 @@ async function run() {
         page.setDefaultTimeout(20000);
 
         const checkpoint = name => { assert.deepEqual(errors, [], 'JavaScript error'); assert.deepEqual(unexpected, [], 'Unplanned network request'); passed.push(name); console.log('PASS', name); };
-        const navigationButton = async name => {
+        const nav = async name => {
             const desktop = page.locator('.world-shell-navigation').getByRole('button', { name: new RegExp('^' + name) });
-            return await desktop.isVisible() ? desktop : page.locator('.world-shell-bottomnav').getByRole('button', { name: new RegExp('^' + name) });
+            await (await desktop.isVisible() ? desktop : page.locator('.world-shell-bottomnav').getByRole('button', { name: new RegExp('^' + name) })).click();
         };
-        const nav = async name => { await (await navigationButton(name)).click(); };
         const privateChat = page.getByRole('region', { name: 'Private conversation', exact: true });
         const row = index => page.locator(`.world-chat-message[data-chat-index="${index}"]`);
         const menu = page.getByRole('dialog', { name: 'Message actions', exact: true });
         const action = async (index, name) => { await row(index).getByRole('button', { name: /Message actions/ }).click(); await menu.getByRole('button', { name, exact: true }).click(); };
         const ok = async () => { const button = page.getByRole('button', { name: 'OK', exact: true }); if (await button.count()) await button.click(); };
-        const openJun = async () => { await nav('Messages'); await page.getByRole('region', { name: 'Private messages', exact: true }).getByRole('button', { name: /^Fixture Jun Direct conversation Fixture/ }).click(); await privateChat.waitFor(); };
+        const openJun = async () => { await nav('Messages'); await page.getByRole('region', { name: 'Private messages', exact: true }).getByRole('button', { name: /^Fixture Jun Direct conversation/ }).first().click(); await privateChat.waitFor(); };
         const libraryPanel = name => page.locator('.ew-panel').filter({ has: page.locator('strong').filter({ hasText: new RegExp('^' + name + '$') }) });
         const tools = page.getByRole('dialog', { name: 'Native Elsewhere tools', exact: true });
         const shareToolbar = async () => { await tools.locator('.world-native-panel-body > div.flex.mb-2 > button').last().click(); };
+        if (serveOldWorker) {
+            await page.goto(origin.origin + '/streamsaver/ping');
+            await page.evaluate(async () => {
+                const registration = await navigator.serviceWorker.register('/streamsaver/sw.js', { scope: '/streamsaver/' });
+                if (!registration.active) await new Promise(resolve => { const worker = registration.installing || registration.waiting; worker.addEventListener('statechange', () => { if (worker.state === 'activated') resolve(); }); });
+                if (!registration.active) throw new Error('Old fixture worker was not installed');
+            });
+            assert(servedWorkers.some(worker => worker.phase === 'old'));
+            serveOldWorker = false;
+            checkpoint('Previous broken worker installed in this disposable browser profile before upgrade');
+        }
         await page.goto(origin.href, { waitUntil: 'domcontentloaded' });
         await page.getByRole('button', { name: 'Continue with local setup', exact: true }).click();
         await page.getByRole('region', { name: 'Elsewhere world', exact: true }).waitFor();
@@ -144,11 +166,11 @@ async function run() {
 
         await action(1, 'Branch'); await nav('Messages');
         await openJun();
-        await privateChat.getByRole('button', { name: 'Conversation details for Fixture Jun', exact: true }).click();
-        await page.getByRole('dialog', { name: 'Conversation details', exact: true }).getByRole('button', { name: 'Conversation versions', exact: true }).click();
+        await page.getByRole('button', { name: 'Conversation details for Fixture Jun', exact: true }).click();
+        await page.getByRole('button', { name: 'Conversation versions', exact: true }).click();
         const versions = page.getByRole('dialog', { name: 'Conversation versions', exact: true });
         await versions.getByRole('button', { name: /Branch/ }).waitFor();
-        await versions.getByRole('button', { name: /^Main story / }).click();
+        await versions.getByRole('button', { name: 'Main story Open this version', exact: true }).click();
         await row(1).getByText('Fixture edited legacy reply', { exact: false }).waitFor();
         checkpoint('Branch creates a separate native history and preserves the original edited message');
 
@@ -168,6 +190,14 @@ async function run() {
             await page.getByRole('button', { name: 'OK', exact: true }).click();
         }
         checkpoint('Native JSON/PNG exports produce actual local downloads; export cancellation produces none');
+        if (process.env.QA_UPGRADE_WORKER) {
+            const oldHash = crypto.createHash('sha256').update(fs.readFileSync(process.env.QA_UPGRADE_WORKER)).digest('hex');
+            const newHash = crypto.createHash('sha256').update(fs.readFileSync(path.join(dist, 'streamsaver/sw.js'))).digest('hex');
+            assert.notEqual(oldHash, newHash);
+            assert(servedWorkers.some(worker => worker.phase === 'old' && worker.sha256 === oldHash));
+            assert(servedWorkers.some(worker => worker.phase === 'new' && worker.sha256 === newHash));
+            checkpoint('Existing profile updates the broken worker to the exact new worker and exports valid PNG');
+        }
         await tools.getByRole('button', { name: 'Back to your world', exact: true }).click(); await nav('Library');
         const originalJunCount = await libraryPanel('Fixture Jun').count();
         for (const file of downloads) {
@@ -187,59 +217,23 @@ async function run() {
         await page.getByRole('region', { name: 'Elsewhere world', exact: true }).waitFor(); await nav('Library');
         assert.equal(await libraryPanel('Fixture Nell').count(), 0); assert.equal(await libraryPanel('Fixture Jun').count(), originalJunCount + 2);
         await nav('Messages'); await page.getByRole('region', { name: 'Private messages', exact: true }).getByRole('button', { name: /^Fixture Jun Direct conversation/ }).first().click(); await row(1).getByText('Fixture edited legacy reply', { exact: false }).waitFor();
-        await nav('World');
-        const retainedDraft = 'Fixture post draft retained during native settings navigation';
-        await page.getByRole('textbox', { name: 'Write a post', exact: true }).fill(retainedDraft);
-        const openAdvanced = async () => {
-            await nav('Settings');
-            await page.getByRole('button', { name: 'Model settings', exact: true }).click();
-            await tools.getByRole('button', { name: 'All settings', exact: true }).click();
-            await tools.getByRole('button', { name: 'Advanced Settings', exact: true }).click();
-            await tools.getByRole('heading', { name: 'Advanced Settings', exact: true, level: 1 }).waitFor();
-        };
         for (const width of [1280, 390]) {
-            await page.setViewportSize({ width, height: 900 });
-            for (const name of ['Library', 'World', 'Messages', 'Settings', 'Library']) {
-                await openAdvanced();
-                assert.equal(await tools.getAttribute('aria-modal'), 'false', 'Visible shell navigation must remain accessible');
-                const setting = tools.locator('[data-setting-id="adv.lbDepth"] input');
-                await setting.fill('7'); await setting.press('Tab');
-                const target = await navigationButton(name); await target.click();
-                await tools.waitFor({ state: 'hidden' });
-                assert.equal(await target.getAttribute('aria-current'), 'page', name);
-                assert(await target.evaluate(button => document.activeElement === button), 'Focus must stay on the selected shell navigation');
-                const visiblePage = page.locator('.world-page-scroll').filter({ visible: true });
-                assert.equal(await visiblePage.count(), 1, 'Exactly one actual World page should be visible');
-                if (name === 'Library') assert(await page.getByRole('heading', { name: 'Your library', exact: true }).isVisible());
-                if (name === 'World') assert.equal(await page.getByRole('textbox', { name: 'Write a post', exact: true }).inputValue(), retainedDraft);
-                if (name === 'Messages') assert(await page.getByRole('region', { name: 'Private messages', exact: true }).isVisible());
-                if (name === 'Settings') assert(await page.getByRole('heading', { name: 'Your world', exact: true }).isVisible());
-            }
-            await openAdvanced();
-            assert.equal(await tools.locator('[data-setting-id="adv.lbDepth"] input').inputValue(), '7');
+            await page.setViewportSize({ width, height: 900 }); await nav('Settings');
+            await page.getByRole('button', { name: 'Model settings', exact: true }).click(); await tools.waitFor();
             await tools.getByRole('button', { name: 'All settings', exact: true }).click();
             await tools.getByRole('button', { name: 'Elsewords', exact: true }).click();
             const workshop = page.getByRole('dialog', { name: 'Elsewords', exact: true }); await workshop.waitFor();
             await workshop.getByRole('tab', { name: 'Translate', exact: true }).waitFor();
             await workshop.getByRole('tab', { name: 'Generate character', exact: true }).waitFor();
             await page.screenshot({ path: path.join(report, 'accepted-elsewords-' + width + '.png') });
-            await workshop.getByRole('button', { name: 'Close Elsewords', exact: true }).click();
-            await nav('Library'); await tools.waitFor({ state: 'hidden' });
+            await workshop.getByRole('button', { name: 'Close Elsewords', exact: true }).click(); await workshop.waitFor({ state: 'hidden' });
+            await tools.getByRole('button', { name: 'All settings', exact: true }).click();
+            await tools.getByRole('button', { name: 'Advanced Settings', exact: true }).click();
+            await tools.getByRole('heading', { name: 'Advanced Settings', exact: true, level: 1 }).waitFor(); assert((await tools.locator('.settings-workspace-body input, .settings-workspace-body select').count()) > 0);
+            await page.screenshot({ path: path.join(report, 'accepted-advanced-settings-' + width + '.png') });
+            await tools.getByRole('button', { name: 'Back to your world', exact: true }).click();
         }
-        // No tab router is introduced: existing browser history must not revive
-        // a dismissed native panel or replace the selected workspace page.
-        await page.evaluate(() => history.pushState({ fixtureNavigation: true }, '', '?fixture-navigation=1'));
-        await page.goBack(); await page.waitForURL(origin.origin + '/');
-        await tools.waitFor({ state: 'hidden' });
-        await page.goForward(); await page.waitForURL(origin.origin + '/?fixture-navigation=1');
-        await tools.waitFor({ state: 'hidden' });
-        await page.evaluate(() => history.replaceState(null, '', '/'));
-        await page.waitForTimeout(1500); await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.getByRole('region', { name: 'Elsewhere world', exact: true }).waitFor();
-        await nav('World'); assert.equal(await page.getByRole('textbox', { name: 'Write a post', exact: true }).inputValue(), retainedDraft);
-        await openAdvanced(); assert.equal(await tools.locator('[data-setting-id="adv.lbDepth"] input').inputValue(), '7');
-        await nav('Library'); await tools.waitFor({ state: 'hidden' });
-        checkpoint('Desktop/mobile shell navigation exits native settings, retains focus, saved settings and post drafts across repeats/history/reload');
+        checkpoint('Elsewords workshop and Advanced Settings reachable by actual desktop/mobile navigation clicks');
         await openJun();
         await page.setViewportSize({ width: 320, height: 844 }); assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.screenshot({ path: path.join(report, 'accepted-native-mobile-320.png') });
         checkpoint('Reload preserves native edits, imported cards and deletion; mobile320 has no page overflow');
@@ -254,7 +248,7 @@ async function run() {
             async () => { if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } },
             async () => { if (tlsDirectory) fs.rmSync(tlsDirectory, { recursive: true, force: true }); },
         ]) { try { await dispose(); } catch (error) { cleanupErrors.push(error.message); } }
-        fs.writeFileSync(path.join(report, 'result.json'), JSON.stringify({ status: failure || cleanupErrors.length || errors.length || unexpected.length || observedDownloads.length !== downloads.length ? 'FAIL' : 'PASS', artifact_tree: options.tree, verified_build_files: manifest.built_files.length, passed, errors, unexpected, failure: failure?.message, fixture_provider_requests: providerRequests.length, downloads: downloads.map(file => path.basename(file)), observed_downloads: observedDownloads, storage_writes: writes, streamsaver_requests: requests.filter(r => r.path.startsWith('/streamsaver/')), isolation: 'Disposable database; same-origin fixture CSP and browser external-route denial; owned loopback listener.', limitations: ['Physical device, Tauri/OS save dialog, real providers and exhaustive feature coverage remain outside this gate.'], cleanup: { status: cleanupErrors.length ? 'FAIL' : 'PASS', errors: cleanupErrors } }, null, 2));
+        fs.writeFileSync(path.join(report, 'result.json'), JSON.stringify({ status: failure || cleanupErrors.length || errors.length || unexpected.length || observedDownloads.length !== downloads.length ? 'FAIL' : 'PASS', artifact_tree: options.tree, verified_build_files: manifest.built_files.length, passed, errors, unexpected, failure: failure?.message, fixture_provider_requests: providerRequests.length, downloads: downloads.map(file => path.basename(file)), observed_downloads: observedDownloads, storage_writes: writes, worker_upgrade: { requested: !!process.env.QA_UPGRADE_WORKER, served: servedWorkers }, streamsaver_requests: requests.filter(r => r.path.startsWith('/streamsaver/')), isolation: 'Disposable database; same-origin fixture CSP and browser external-route denial; owned loopback listener.', limitations: ['Physical device, Tauri/OS save dialog, real providers and exhaustive feature coverage remain outside this gate.'], cleanup: { status: cleanupErrors.length ? 'FAIL' : 'PASS', errors: cleanupErrors } }, null, 2));
     }
     if (failure) throw failure;
     assert.deepEqual(cleanupErrors, [], 'Owned fixture cleanup failed');

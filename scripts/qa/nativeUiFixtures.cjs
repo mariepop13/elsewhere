@@ -41,7 +41,18 @@ function makeDatabase() {
 
 function encodeDatabase(db) {
     const header = Buffer.from([0, 82, 73, 83, 85, 83, 65, 86, 69, 0, 7]);
-    return Buffer.concat([header, new Packr({ useRecords: false }).encode(db)]);
+    // Test-only Node 24 compatibility for declared msgpackr 1.10.1:
+    // its native utf8Write passes 0xffffffff, which newer Node rejects.
+    // Clamp to the actual destination space and restore before browser launch.
+    const original = Buffer.prototype.utf8Write;
+    let encoded;
+    try {
+        Buffer.prototype.utf8Write = function (text, offset, length) {
+            return original.call(this, text, offset, Math.min(length, this.length - offset));
+        };
+        encoded = new Packr({ useRecords: false }).encode(db);
+    } finally { Buffer.prototype.utf8Write = original; }
+    return Buffer.concat([header, encoded]);
 }
 
 module.exports = { makeDatabase, encodeDatabase };
