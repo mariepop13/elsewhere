@@ -14,7 +14,6 @@
     } = $props()
     let commentsOpen = $state(false)
     let deleteOpen = $state(false)
-    let commentStatus = $state('')
     let commentFailed = $state(false)
     let commentInput = $state<HTMLTextAreaElement>()
     let handle = $derived(targets.find(target => target.id === post.author.id)?.handle ?? '')
@@ -72,18 +71,17 @@
                     draft.text = ''
                     draft.parentId = undefined
                 }
-                commentStatus = commentFailed ? 'Your comment was kept. Check its length and reply target.' : 'Comment added.'
             }}>
                 <SocialAvatar name={you.name} image={you.image} size={30} />
                 <SocialMentionInput bind:value={draft.text} bind:input={commentInput} {targets} label="Write a comment" placeholder="Write a comment… Try @someone" maxlength={MAX_SOCIAL_COMMENT_LENGTH} rows={1} />
                 <button class="ew-button ew-primary" type="submit" disabled={!draft.text.trim()} aria-label="Send comment"><ArrowUpRight size={17} /></button>
             </form>
-            <p class="ew-status comment-status" class:comment-failed={commentFailed} role="status">{commentStatus}</p>
+            <p class="ew-status comment-error" role="status">{commentFailed ? 'Your comment was kept. Check its length and reply target.' : ''}</p>
         </div>
     {/if}
 </article>
 
 <style>
-    .comment-status { min-height: 1.5em; margin: .25rem 0 0; overflow-wrap: anywhere; }
-    .comment-failed { color: var(--risu-theme-danger-500, var(--world-accent-text)); }
+    .comment-error { margin: 0; overflow-wrap: anywhere; color: var(--risu-theme-danger-500, var(--world-accent-text)); }
+    .comment-error:not(:empty) { margin-top: .25rem; }
 </style>
