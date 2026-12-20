@@ -9,8 +9,13 @@
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    padding: 8px 12px;
+    padding: 8px clamp(12px, 3vw, 24px);
     color: var(--world-text, var(--risu-theme-textcolor));
+}
+/* The native chat row centers content by default. World anchors actual
+   messages to opposite edges without changing neutral or branch rows. */
+.world-private .world-native-engine .world-chat-message[data-world-role="char"]:has(> .world-message-content > .world-message-bubble) {
+    justify-content: flex-start;
 }
 .world-private .world-native-engine .world-chat-message[data-world-role="user"] {
     justify-content: flex-end;
@@ -56,6 +61,13 @@
 .world-private .world-native-engine .world-message-meta strong {
     color: var(--world-text, var(--risu-theme-textcolor));
     font-weight: 600;
+}
+.world-private .world-native-engine .world-chat-message[data-world-role="user"] > .world-message-content:has(> .world-message-bubble) > .world-message-meta {
+    flex-direction: row-reverse;
+    text-align: end;
+}
+.world-private .world-native-engine .world-chat-message[data-world-role="user"] > .world-message-content:has(> .world-message-bubble) .world-message-more {
+    margin-inline: 0 auto;
 }
 .world-private .world-native-engine .world-message-bubble {
     min-width: 0;
@@ -190,7 +202,7 @@
 }
 @media (max-width: 640px) {
     .world-private .world-native-engine .world-chat-message[data-world-role] {
-        padding: 6px 8px;
+        padding-block: 6px;
         gap: 8px;
     }
     .world-private .world-native-engine .world-chat-message:is([data-world-role="char"], [data-world-role="user"]) > .world-message-content:has(> .world-message-bubble) {
