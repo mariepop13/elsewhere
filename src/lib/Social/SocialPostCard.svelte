@@ -14,6 +14,8 @@
     } = $props()
     let commentsOpen = $state(false)
     let deleteOpen = $state(false)
+    let commentStatus = $state('')
+    let commentFailed = $state(false)
     let commentInput = $state<HTMLTextAreaElement>()
     let handle = $derived(targets.find(target => target.id === post.author.id)?.handle ?? '')
     let comments = $derived([
@@ -63,11 +65,25 @@
                 </div>
             {/each}
             {#if draft.parentId}<div class="ew-reply-target">Replying to {comments.find(comment => comment.id === draft.parentId)?.author.name ?? 'a comment'}<button aria-label="Cancel reply" onclick={() => draft.parentId = undefined}><X size={14} /></button></div>{/if}
-            <form class="ew-comment-composer" onsubmit={event => { event.preventDefault(); if (oncomment(draft.text, draft.parentId)) { draft.text = ''; draft.parentId = undefined } }}>
+            <form class="ew-comment-composer" onsubmit={event => {
+                event.preventDefault()
+                commentFailed = !oncomment(draft.text, draft.parentId)
+                if (!commentFailed) {
+                    draft.text = ''
+                    draft.parentId = undefined
+                }
+                commentStatus = commentFailed ? 'Your comment was kept. Check its length and reply target.' : 'Comment added.'
+            }}>
                 <SocialAvatar name={you.name} image={you.image} size={30} />
                 <SocialMentionInput bind:value={draft.text} bind:input={commentInput} {targets} label="Write a comment" placeholder="Write a comment… Try @someone" maxlength={MAX_SOCIAL_COMMENT_LENGTH} rows={1} />
                 <button class="ew-button ew-primary" type="submit" disabled={!draft.text.trim()} aria-label="Send comment"><ArrowUpRight size={17} /></button>
             </form>
+            <p class="ew-status comment-status" class:comment-failed={commentFailed} role="status">{commentStatus}</p>
         </div>
     {/if}
 </article>
+
+<style>
+    .comment-status { min-height: 1.5em; margin: .25rem 0 0; overflow-wrap: anywhere; }
+    .comment-failed { color: var(--risu-theme-danger-500, var(--world-accent-text)); }
+</style>

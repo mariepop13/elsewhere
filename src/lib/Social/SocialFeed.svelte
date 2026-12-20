@@ -236,7 +236,7 @@
     function comment(id: string, text: string, parentId?: string): boolean {
         const post = feed.posts.find(post => post.id === id)
         if (!post) return false
-        try { cancel(); addSocialComment(post, author, text, parentId); status = 'Comment added.'; return true } catch { status = 'Your comment was kept. Check its length and reply target.'; return false }
+        try { cancel(); addSocialComment(post, author, text, parentId); return true } catch { return false }
     }
     function removePost(id: string) {
         cancel(); feed.posts = feed.posts.filter(post => post.id !== id)
