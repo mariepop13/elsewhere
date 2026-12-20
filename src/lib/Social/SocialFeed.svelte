@@ -338,7 +338,10 @@
             activeConversation={conversationHeading} {unreadConversations} onNavigate={navigate} onSetup={openSetup}
             onTheme={appearance => { (feed.preferences ??= {}).appearance = appearance }}
             onProfile={() => openProfile(author.id)}>
-            <p role="status" class="ew-status world-status">{status}</p>
+            <div class="world-page-layout">
+                <div class="world-status-slot" class:has-status={Boolean(status)}>
+                    <p role="status" class="ew-status world-status">{status}</p>
+                </div>
             <div class="world-page-scroll" class:world-hidden={page !== 'Feed'}><div class="ew-page">
                 {#if !feed.enabled}
                     <div class="ew-panel ew-empty"><Users size={34} /><h2>Step into another life.</h2><p>An optional fictional social world, built around your own personas and characters. Your existing conversations stay separate.</p><p>Nothing is generated automatically. Inviting character posts or reactions uses your selected provider and can cost tokens.</p><button class="ew-button ew-primary" onclick={() => feed.enabled = true}>Enable social mode</button><button class="ew-button" onclick={openSetup}>Set up your world</button></div>
@@ -392,6 +395,7 @@
                     <div class="ew-panel"><h2>Generation, at your pace</h2><p>{copy.cost} {copy.automaticLanguage}</p><p>{copy.model}: {modelName}</p><button class="ew-button" onclick={openModelSettings}>Model settings</button><h3>Maximum context size</h3><TokenBudgetControl bind:value={() => feed.maxContext ?? SOCIAL_CONTEXT_MIN, value => { cancel(); feed.maxContext = value }} minimum={SOCIAL_CONTEXT_MIN} maximum={SOCIAL_CONTEXT_MAX} label="Maximum context size" tokensText="tokens" unknownText="" invalidText="Enter a whole number within these limits." fixedText="" disabledText="Disabled" /><h3>Maximum response size</h3><TokenBudgetControl bind:value={() => feed.maxResponse ?? SOCIAL_RESPONSE_MIN, value => { cancel(); feed.maxResponse = value }} minimum={SOCIAL_RESPONSE_MIN} maximum={SOCIAL_RESPONSE_MAX} label="Maximum response size" tokensText="tokens" unknownText="" invalidText="Enter a whole number within these limits." fixedText="" disabledText="Disabled" /><p>{copy.contextEstimate} {copy.reasoningBudget}</p>{#if !limits}<p role="status">{copy.invalidLimits}</p>{/if}<p>Reactions: Manual. Every invitation is an explicit request.</p></div>
                     <div class="ew-panel"><h2>Public and private</h2><p>{copy.privacy}</p><p>{copy.providerStorage}</p><button class="ew-button" onclick={alertRequestLogs}>{copy.requestLogs}</button><p>{copy.draftKept}</p><button class="ew-button" onclick={() => { cancel(); feed.enabled = false }}>Disable social mode</button></div></div>
             </div></div>
+            </div>
             {#if nativePanel || $settingsOpen}<div class="world-native-panel" role="dialog" aria-modal={nativePanel === 'character' && !$settingsOpen} aria-label="Native Elsewhere tools"><header><button class="ew-button" onclick={closeNativePanel}>Back to your world</button>{#if nativePanel === 'settings' || $settingsOpen}<button class="ew-button" onclick={() => SettingsMenuIndex.set(-1)}>All settings</button>{/if}</header><div class="world-native-panel-body">{#if nativePanel === 'settings' || $settingsOpen}<NativeSettings/>{:else if DBState.db.characters[$selectedCharID] && !DBState.db.characters[$selectedCharID].trashTime}<CharConfig/>{/if}</div></div>{/if}
         </WorldShell>
         <SocialProfileDialog target={profile} {feed} personaId={profilePersona?.id} onclose={closeProfile} onmessage={openMessage} onpost={sourcePost} />
@@ -400,5 +404,10 @@
 </section>
 
 <style>
-    .world-workspace{height:100%;width:100%;min-height:0}.world-hidden{display:none!important}.world-page-scroll{height:100%;overflow:auto;min-width:0}.world-private-page{height:100%;min-height:0;position:relative}.world-status{position:absolute;z-index:20;bottom:66px;left:24px;pointer-events:none}.world-status:empty{display:none}.world-native-panel{position:absolute;z-index:40;inset:0;display:flex;flex-direction:column;background:var(--world-canvas);color:var(--world-text)}.world-native-panel header{padding:12px;display:flex;gap:12px;border-bottom:1px solid var(--world-line)}.world-native-panel-body{min-height:0;flex:1;overflow:auto}.world-native-panel-body :global(.char-config){width:100%}
+    .world-workspace{height:100%;width:100%;min-height:0}.world-hidden{display:none!important}.world-page-scroll{height:100%;overflow:auto;min-width:0}.world-private-page{height:100%;min-height:0;position:relative}.world-native-panel{position:absolute;z-index:40;inset:0;display:flex;flex-direction:column;background:var(--world-canvas);color:var(--world-text)}.world-native-panel header{padding:12px;display:flex;gap:12px;border-bottom:1px solid var(--world-line)}.world-native-panel-body{min-height:0;flex:1;overflow:auto}.world-native-panel-body :global(.char-config){width:100%}
+    .world-page-layout { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
+    .world-page-layout > .world-page-scroll, .world-page-layout > .world-private-page { flex: 1 1 auto; height: auto; min-height: 0; }
+    .world-status-slot { flex: 0 0 auto; min-width: 0; }
+    .world-status-slot.has-status { padding: .5rem clamp(1rem, 6vw, 3rem); border-bottom: 1px solid var(--world-line); }
+    .world-status { margin: 0; overflow-wrap: anywhere; }
 </style>
