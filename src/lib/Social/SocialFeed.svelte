@@ -143,7 +143,7 @@
     $effect(() => {
         if (profileOwner && (profileOwner !== DBState.db || profileFeedOwner !== feed || (profileChatId && (page !== 'Messages' || !conversationOpen || conversation?.chatId !== profileChatId || `character:${conversation?.characterId}` !== profileId)))) closeProfile()
     })
-    let timeline = $derived(socialTimeline(feed, !recent))
+    let timeline = $derived(socialTimeline(feed, recent ? 'public' : 'circle'))
     let light = $derived(feed.preferences?.appearance === 'Light' || (feed.preferences?.appearance === 'System' && systemLight))
     $effect(() => {
         const authors = targets

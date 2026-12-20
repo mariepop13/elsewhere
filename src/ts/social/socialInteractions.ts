@@ -52,12 +52,16 @@ export function toggleSocialRepost(feed: SocialFeedState, postId: string, author
     feed.reposts.unshift({ id: crypto.randomUUID(), postId, author: projectAuthor(author), createdAt: Date.now() })
     return true
 }
-export function socialTimeline(feed: SocialFeedState, currentCastOnly = false): { id: string; post?: SocialPost; repost?: SocialRepost; createdAt: number }[] {
-    const visible = (post: SocialPost) => !currentCastOnly || !post.author.characterId || feed.cast.some(actor => actor.characterId === post.author.characterId)
+export function socialTimeline(feed: SocialFeedState, view: 'all' | 'circle' | 'public' = 'all'): { id: string; post?: SocialPost; repost?: SocialRepost; createdAt: number }[] {
+    const visible = (post: SocialPost) => {
+        if (view === 'public') return post.visibleToActorIds === undefined
+        return view !== 'circle' || !post.author.characterId || feed.cast.some(actor => actor.characterId === post.author.characterId)
+    }
     const posts = feed.posts.filter(visible).map(post => ({ id: post.id, post, createdAt: post.createdAt }))
     const reposts = (feed.reposts ?? []).flatMap(repost => {
         const post = feed.posts.find(post => post.id === repost.postId)
-        return post && !visible(post) ? [] : [{ id: repost.id, repost, post, createdAt: repost.createdAt }]
+        if (post ? !visible(post) : view === 'public') return []
+        return [{ id: repost.id, repost, post, createdAt: repost.createdAt }]
     })
     return [...posts, ...reposts].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
 }

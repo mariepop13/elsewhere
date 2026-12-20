@@ -37,6 +37,27 @@ describe('persistent social interactions', () => {
         expect(derivePublicRelationships(feed)).toEqual([])
         expect(() => toggleSocialRepost(feed, post.id, you)).toThrow()
     })
+    it('shows only public posts and reposts in Recent without changing circle history', () => {
+        const feed = fixture()
+        const publicPost = feed.posts[0]
+        const circlePost = createSocialPost(you, 'For the circle')
+        circlePost.visibleToActorIds = ['jun']
+        const circleQuote = createSocialQuote(you, 'Quoting the circle', circlePost)
+        const formerActorPost = createSocialPost({ id: 'character:former', characterId: 'former', name: 'Former' }, 'Public history')
+        feed.posts.push(circlePost, circleQuote, formerActorPost)
+        toggleSocialRepost(feed, publicPost.id, you)
+        toggleSocialRepost(feed, circlePost.id, you)
+        feed.reposts!.push({ id: 'lost', postId: 'missing', author: you, createdAt: 1 })
+
+        const saved = JSON.parse(JSON.stringify(feed))
+        expect(socialTimeline(saved, 'public').map(entry => entry.post?.id).sort())
+            .toEqual([publicPost.id, publicPost.id, formerActorPost.id].sort())
+        const circle = socialTimeline(saved, 'circle')
+        expect(circle.filter(entry => entry.post?.id === circlePost.id)).toHaveLength(2)
+        expect(circle.some(entry => entry.post?.id === circleQuote.id)).toBe(true)
+        expect(circle.some(entry => entry.post?.id === formerActorPost.id)).toBe(false)
+        expect(saved.posts.find((post: typeof circlePost) => post.id === circlePost.id)?.visibleToActorIds).toEqual(['jun'])
+    })
     it('validates reply parents and bounds without discarding a draft', () => {
         const post = fixture().posts[0]
         expect(() => addSocialComment(post, you, 'Reply', 'missing')).toThrow()
