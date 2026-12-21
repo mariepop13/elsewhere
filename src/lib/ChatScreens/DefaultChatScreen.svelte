@@ -398,11 +398,11 @@
             }
         }
 
-        const selectedPersonaIndex = DBState.db.selectedPersona
+        const selectedPersona = DBState.db.personas[DBState.db.selectedPersona]
         return {
             currentUsername: DBState.db.username,
-            userIconPortrait: DBState.db.personas[selectedPersonaIndex].largePortrait,
-            userIcon: DBState.db.personas[selectedPersonaIndex].icon
+            userIconPortrait: selectedPersona?.largePortrait ?? false,
+            userIcon: selectedPersona?.icon ?? DBState.db.userIcon
         }
     })
 
