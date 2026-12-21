@@ -253,9 +253,91 @@ export async function readModule(buf:Buffer):Promise<RisuModule> {
     return module
 }
 
-export async function importModule(){
-    const f = await selectSingleFile(['json', 'lorebook', 'risum', 'charx'])
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+type NativeLoreEntry = Pick<loreBook, 'key' | 'content'> & Partial<loreBook>
+
+function isNativeLoreEntry(value: unknown): value is NativeLoreEntry {
+    return isRecord(value)
+        && typeof value.key === 'string' && typeof value.content === 'string'
+        && ['secondkey', 'comment'].every(key => value[key] === undefined || typeof value[key] === 'string')
+        && ['alwaysActive', 'selective'].every(key => value[key] === undefined || typeof value[key] === 'boolean')
+        && (value.insertorder === undefined || Number.isFinite(value.insertorder))
+        && (value.mode === undefined || (typeof value.mode === 'string'
+            && ['multiple', 'constant', 'normal', 'child', 'folder'].includes(value.mode)))
+}
+
+function isExternalLoreEntry(value: unknown): boolean {
+    if (!isRecord(value)) return false
+    const strings = ['comment', 'name', 'displayName', 'content', 'entry', 'text']
+    return ['content', 'entry', 'text'].some(key => typeof value[key] === 'string')
+        && strings.every(key => value[key] === undefined || typeof value[key] === 'string')
+        && ['key', 'keys', 'keywords', 'secondary_keys'].every(key => {
+            const keys = value[key]
+            return keys === undefined || (Array.isArray(keys) && keys.every(word => typeof word === 'string'))
+        })
+        && ['order', 'priority'].every(key => value[key] == null || Number.isFinite(value[key]))
+        && ['constant', 'forceActivation', 'selective'].every(key => value[key] == null || typeof value[key] === 'boolean')
+        && (value.contextConfig == null || (isRecord(value.contextConfig)
+            && (value.contextConfig.budgetPriority == null || Number.isFinite(value.contextConfig.budgetPriority))))
+}
+
+function readLorebookModule(file: { name: string, data: Uint8Array }): RisuModule | null {
+    if (!/\.(?:json|lorebook)$/i.test(file.name)) return null
+
+    const parsed: unknown = JSON.parse(Buffer.from(file.data).toString())
+    if (!isRecord(parsed)) return null
+
+    let lorebook: loreBook[]
+    let description: string
+    if (parsed.type === 'risu') {
+        if (!Array.isArray(parsed.data) || !parsed.data.every(isNativeLoreEntry)) return null
+        lorebook = parsed.data.map(entry => ({
+            secondkey: '',
+            comment: '',
+            insertorder: 0,
+            mode: 'normal',
+            alwaysActive: false,
+            selective: false,
+            ...entry,
+        }))
+        description = 'Converted from risu lorebook'
+    } else {
+        // External exports may use an entries map or array, but not another import format's discriminator.
+        if (parsed.type !== undefined || parsed.spec !== undefined) return null
+        if (!isRecord(parsed.entries) && !Array.isArray(parsed.entries)) return null
+        const entries = Object.entries(parsed.entries)
+        if (!entries.every(([, entry]) => isExternalLoreEntry(entry))) return null
+        lorebook = convertExternalLorebook(Object.fromEntries(entries))
+        description = 'Converted from external lorebook'
+    }
+
+    return {
+        name: typeof parsed.name === 'string' && parsed.name ? parsed.name : 'Imported Lorebook',
+        description: typeof parsed.description === 'string' && parsed.description ? parsed.description : description,
+        lorebook,
+        id: v4(),
+    }
+}
+
+export async function importModule(kind?: 'lorebook'){
+    const f = await selectSingleFile(kind === 'lorebook' ? ['json', 'lorebook'] : ['json', 'lorebook', 'risum', 'charx'], { handleCancel: true })
     if(!f){
+        return
+    }
+    if (kind === 'lorebook') {
+        try {
+            const lorebook = readLorebookModule(f)
+            if (lorebook) {
+                DBState.db.modules.push(lorebook)
+            } else {
+                alertError(language.errors.noData)
+            }
+        } catch {
+            alertError(language.errors.noData)
+        }
         return
     }
     let fileData = f.data

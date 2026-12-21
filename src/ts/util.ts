@@ -46,10 +46,11 @@ export function checkNullish(data:any){
 }
 
 const domSelect = true
-export async function selectSingleFile(ext:string[]){
+export async function selectSingleFile(ext:string[], options?: { handleCancel?: boolean }){
     if(domSelect){
-        const v = await selectFileByDom(ext, 'single')
-        const file = v[0]
+        const v = await selectFileByDom(ext, 'single', options)
+        const file = v?.[0]
+        if (!file) return null
         return {name: file.name,data:await readFileAsUint8Array(file)}
     }
 
@@ -163,7 +164,7 @@ export function getUserIconProtrait(){
     }
 }
 
-export function selectFileByDom(allowedExtensions:string[], multiple:'multiple'|'single' = 'single') {
+export function selectFileByDom(allowedExtensions:string[], multiple:'multiple'|'single' = 'single', options?: { handleCancel?: boolean }) {
     return new Promise<null|File[]>((resolve) => {
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
@@ -179,8 +180,16 @@ export function selectFileByDom(allowedExtensions:string[], multiple:'multiple'|
         }
 
     
+        if (options?.handleCancel) {
+            fileInput.addEventListener('cancel', () => {
+                fileInput.remove();
+                resolve([]);
+            }, { once: true });
+        }
+
         fileInput.addEventListener('change', (event) => {
             if (fileInput.files.length === 0) {
+                fileInput.remove();
                 resolve([]);
                 return;
             }

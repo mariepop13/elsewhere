@@ -11,6 +11,7 @@
     import NativeSettings from '../Setting/Settings.svelte'
     import CharConfig from '../SideBars/CharConfig.svelte'
     import { importCharacter, exportChar } from 'src/ts/characterCards'
+    import { importModule } from 'src/ts/process/modules'
     import { createNewGroup, createNewCharacter } from 'src/ts/characters'
     import { worldMemoryEngine } from 'src/ts/social/worldKnowledge'
     import { createWorldMessageReadState, worldUnreadConversationCount } from 'src/ts/social/worldMessages'
@@ -253,6 +254,24 @@
     let modelName = $derived(DBState.db.aiModel === 'openrouter' ? DBState.db.openrouterRequestModel || getModelInfo(DBState.db.aiModel).name : DBState.db.aiModel === 'reverse_proxy' ? DBState.db.customProxyRequestModel || getModelInfo(DBState.db.aiModel).name : getModelInfo(DBState.db.aiModel).name)
 
     function openModelSettings() { openSettings(1) }
+    let libraryImportStatus = $state('')
+    let libraryImportBusy = $state(false)
+    async function importLibraryResource(kind?: 'lorebook') {
+        if (libraryImportBusy) return
+        libraryImportBusy = true
+        libraryImportStatus = ''
+        const known = new Set(DBState.db.modules.map(module => module?.id))
+        try {
+            await importModule(kind)
+            const added = DBState.db.modules.find(module => module && !known.has(module.id))
+            if (added) libraryImportStatus = `${added.name} added to Modules. It was not enabled automatically.`
+        } catch (error) {
+            console.error('Could not read the selected Library file', error)
+            libraryImportStatus = 'Could not read the selected file.'
+        } finally {
+            libraryImportBusy = false
+        }
+    }
     let selectedPublisher = $derived(feed.cast.find(actor => actor.characterId === publisherId))
     let selectionIdentity = $derived(socialModelIdentity())
     let profilesReady = $derived(feed.cast.length > 0 && feed.cast.every(actor => actor.publicProfile.trim()))
@@ -386,12 +405,12 @@
                 {/key}
             {/if}
             <div class="world-page-scroll" class:world-hidden={page !== 'Library'}><div class="ew-page ew-settings">
-                <div class="ew-panel"><h1>Your library</h1><p>Your native character cards, groups and personas.</p><div class="ew-actions"><button class="ew-button" disabled={$doingChat} onclick={importCharacter}>Import character cards</button><button class="ew-button" disabled={$doingChat} onclick={createNewCharacter}>New character</button><button class="ew-button" disabled={$doingChat} onclick={createNewGroup}>New group</button><button class="ew-button" onclick={() => openSettings(12)}>Manage personas</button></div></div>
+                <div class="ew-panel"><h1>Your library</h1><p>Your native character cards, groups and personas.</p><div class="ew-actions"><button class="ew-button" disabled={$doingChat} onclick={importCharacter}>Import character cards</button><button class="ew-button" disabled={$doingChat || libraryImportBusy} onclick={() => importLibraryResource()}>Import module</button><button class="ew-button" disabled={$doingChat || libraryImportBusy} onclick={() => importLibraryResource('lorebook')}>Import lorebook</button><button class="ew-button" disabled={$doingChat} onclick={createNewCharacter}>New character</button><button class="ew-button" disabled={$doingChat} onclick={createNewGroup}>New group</button><button class="ew-button" onclick={() => openSettings(12)}>Manage personas</button></div>{#if libraryImportStatus}<p role="status">{libraryImportStatus}</p>{/if}</div>
                 {#each DBState.db.characters.filter(card => !card.trashTime) as card (card.chaId)}<div class="ew-panel"><div class="ew-neighbor"><SocialAvatar name={card.name} image={card.image} size={42}/><strong>{card.name}</strong><small>{card.type === 'group' ? 'Group' : 'Character card'}</small></div><div class="ew-actions"><button class="ew-button" onclick={() => openMessage(card.chaId)}>Messages</button><button class="ew-button" disabled={$doingChat} onclick={() => openNativeTool('character', card.chaId, card.chats[card.chatPage]?.id)}>Edit native card</button>{#if card.type !== 'group'}<button class="ew-button" onclick={() => exportChar(DBState.db.characters.findIndex(candidate => candidate.chaId === card.chaId))}>Export card</button>{/if}</div></div>{/each}
             </div></div>
             <div class="world-page-scroll" class:world-hidden={page !== 'Settings'}><div class="ew-page">
 
-                    <div class="ew-settings"><div class="ew-panel"><h2>Your world</h2><p>Your conversations, characters and tools in one place. World setup uses your existing personas and character cards.</p><button class="ew-button" onclick={openSetup}>{feed.setup ? 'Edit world setup' : 'Set up a world'}</button></div><div class="ew-panel"><h2>Appearance</h2><label>Theme<select value={feed.preferences?.appearance ?? 'Dark'} onchange={event => { (feed.preferences ??= {}).appearance = event.currentTarget.value as 'Dark' | 'Light' | 'System' }}><option>Dark</option><option>Light</option><option>System</option></select></label><label class="ew-switch"><input type="checkbox" checked={!!feed.preferences?.compact} onchange={event => { (feed.preferences ??= {}).compact = event.currentTarget.checked }} />Compact feed</label></div>
+                    <div class="ew-settings"><div class="ew-panel"><h2>Your world</h2><p>Your conversations, characters and tools in one place. World setup uses your existing personas and character cards.</p><button class="ew-button" onclick={openSetup}>{feed.setup ? 'Edit world setup' : 'Set up a world'}</button></div><div class="ew-panel"><h2>All settings</h2><p>Open the full settings list, or manage local backups in Account &amp; Files.</p><div class="ew-actions"><button class="ew-button" onclick={() => openSettings()}>Open all settings</button><button class="ew-button" onclick={() => openSettings(0)}>Backups &amp; files</button></div></div><div class="ew-panel"><h2>Appearance</h2><label>Theme<select value={feed.preferences?.appearance ?? 'Dark'} onchange={event => { (feed.preferences ??= {}).appearance = event.currentTarget.value as 'Dark' | 'Light' | 'System' }}><option>Dark</option><option>Light</option><option>System</option></select></label><label class="ew-switch"><input type="checkbox" checked={!!feed.preferences?.compact} onchange={event => { (feed.preferences ??= {}).compact = event.currentTarget.checked }} />Compact feed</label></div>
                     <div class="ew-panel"><h2>Generation, at your pace</h2><p>{copy.cost} {copy.automaticLanguage}</p><p>{copy.model}: {modelName}</p><button class="ew-button" onclick={openModelSettings}>Model settings</button><h3>Maximum context size</h3><TokenBudgetControl bind:value={() => feed.maxContext ?? SOCIAL_CONTEXT_MIN, value => { cancel(); feed.maxContext = value }} minimum={SOCIAL_CONTEXT_MIN} maximum={SOCIAL_CONTEXT_MAX} label="Maximum context size" tokensText="tokens" unknownText="" invalidText="Enter a whole number within these limits." fixedText="" disabledText="Disabled" /><h3>Maximum response size</h3><TokenBudgetControl bind:value={() => feed.maxResponse ?? SOCIAL_RESPONSE_MIN, value => { cancel(); feed.maxResponse = value }} minimum={SOCIAL_RESPONSE_MIN} maximum={SOCIAL_RESPONSE_MAX} label="Maximum response size" tokensText="tokens" unknownText="" invalidText="Enter a whole number within these limits." fixedText="" disabledText="Disabled" /><p>{copy.contextEstimate} {copy.reasoningBudget}</p>{#if !limits}<p role="status">{copy.invalidLimits}</p>{/if}<p>Reactions: Manual. Every invitation is an explicit request.</p></div>
                     <div class="ew-panel"><h2>Public and private</h2><p>{copy.privacy}</p><p>{copy.providerStorage}</p><button class="ew-button" onclick={alertRequestLogs}>{copy.requestLogs}</button><p>{copy.draftKept}</p><button class="ew-button" onclick={() => { cancel(); feed.enabled = false }}>Disable social mode</button></div></div>
             </div></div>
