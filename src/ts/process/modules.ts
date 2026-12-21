@@ -254,7 +254,7 @@ export async function readModule(buf:Buffer):Promise<RisuModule> {
 }
 
 export async function importModule(kind?: 'lorebook'){
-    const f = await selectSingleFile(kind === 'lorebook' ? ['json', 'lorebook'] : ['json', 'lorebook', 'risum', 'charx'])
+    const f = await selectSingleFile(kind === 'lorebook' ? ['json', 'lorebook'] : ['json', 'lorebook', 'risum', 'charx'], { handleCancel: true })
     if(!f){
         return
     }

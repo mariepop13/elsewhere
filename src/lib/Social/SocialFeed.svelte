@@ -265,6 +265,9 @@
             await importModule(kind)
             const added = DBState.db.modules.find(module => module && !known.has(module.id))
             if (added) libraryImportStatus = `${added.name} added to Modules. It was not enabled automatically.`
+        } catch (error) {
+            console.error('Could not read the selected Library file', error)
+            libraryImportStatus = 'Could not read the selected file.'
         } finally {
             libraryImportBusy = false
         }
