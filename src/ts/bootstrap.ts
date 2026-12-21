@@ -19,6 +19,7 @@ import { alertError, alertMd, alertTOS, waitAlert, alertConfirm } from "./alert"
 import { characterURLImport } from "./characterCards";
 import { defaultJailbreak, defaultMainPrompt, oldJailbreak, oldMainPrompt } from "./storage/defaultPrompts";
 import { decodeRisuSave, encodeRisuSaveLegacy } from "./storage/risuSave";
+import { restoreNewestUsableBackup } from "./storage/backupRecovery";
 import { updateAnimationSpeed } from "./gui/animation";
 import { updateColorScheme, updateTextThemeAndCSS } from "./gui/colorscheme";
 import { language } from "src/lang";
@@ -134,17 +135,11 @@ export async function loadData() {
                 } catch (error) {
                     console.error(error)
                     const backups = await getDbBackups()
-                    let backupLoaded = false
-                    for (const backup of backups) {
-                        try {
-                            LoadingStatusState.text = `Reading Backup File ${backup}...`
-                            const backupData: Uint8Array = await forageStorage.getItem(`database/dbbackup-${backup}.bin`) as unknown as Uint8Array
-                            setDatabase(
-                                await decodeRisuSave(backupData)
-                            )
-                            backupLoaded = true
-                        } catch (error) { }
-                    }
+                    const backupLoaded = await restoreNewestUsableBackup(backups, async (backup) => {
+                        LoadingStatusState.text = `Reading Backup File ${backup}...`;
+                        const backupData = await forageStorage.getItem(`database/dbbackup-${backup}.bin`) as unknown as Uint8Array;
+                        setDatabase(await decodeRisuSave(backupData));
+                    });
                     if (!backupLoaded) {
                         throw "Forage: Your save file is corrupted"
                     }
