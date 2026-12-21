@@ -225,3 +225,52 @@
 .world-private .world-message-more:focus-visible { outline:2px solid var(--world-mint); outline-offset:2px; }
 .world-private .world-message-menu { display:flex; flex-direction:column; align-items:stretch; gap:4px; }
 .world-private .world-native-engine .world-message-menu > button { justify-content:flex-start; }
+
+/* World only: one field boundary and independent action targets. */
+.world-private .world-native-engine .composer-region {
+    align-items: flex-end;
+    width: min(calc(100% - 1.5rem), 64rem);
+    gap: clamp(6px, 1.7vw, 10px);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.world-private .world-native-engine .composer-region > textarea.text-input-area {
+    flex: 1 1 0;
+    min-height: 44px;
+    margin: 0;
+    padding-inline: 12px;
+    border: 1px solid var(--world-line, var(--risu-theme-darkborderc));
+    border-radius: 12px;
+    outline: 0;
+}
+.world-private .world-native-engine .composer-region > textarea.text-input-area:focus {
+    border-color: var(--risu-theme-focus, var(--world-mint));
+    outline: none !important;
+    box-shadow: inset 0 0 0 1px var(--risu-theme-focus, var(--world-mint));
+}
+.world-private .world-native-engine .composer-region > button {
+    flex: 0 0 44px;
+    width: 44px;
+    min-height: 44px;
+    height: 44px !important;
+    margin: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 11px;
+}
+.world-private .world-native-engine .composer-region > button:not(.button-icon-send) {
+    background-color: var(--world-panel, var(--risu-theme-surface-elevated));
+    border-color: var(--world-line, var(--risu-theme-darkborderc));
+}
+.world-private .world-native-engine .composer-region > button:hover {
+    border-color: var(--risu-theme-focus, var(--world-mint));
+}
+@media (forced-colors: active) {
+    .world-private .world-native-engine .composer-region > textarea.text-input-area:focus {
+        border-color: Highlight;
+        outline: 2px solid Highlight !important;
+        outline-offset: 2px;
+    }
+}
