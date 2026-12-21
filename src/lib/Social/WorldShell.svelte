@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount, type Snippet } from 'svelte'
-    import { BookOpen, ChevronDown, ChevronRight, Globe, LockKeyhole, MessageCircle, Moon, Settings, Sparkles, Sun, Users } from '@lucide/svelte'
+    import { BookOpen, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Globe, LockKeyhole, MessageCircle, Moon, Settings, Sparkles, Sun, Users } from '@lucide/svelte'
     import type { SocialAuthor } from 'src/ts/social/socialFeed'
     import type { WorldPage, WorldConversationHeading } from 'src/ts/social/worldNavigation.svelte'
     import SocialAvatar from './SocialAvatar.svelte'
@@ -26,6 +26,7 @@
     let { page, worldName, you, appearance, compact = false, unreadConversations = 0, activeConversation, children,
         onNavigate, onSetup, onTheme, onProfile }: Props = $props()
     let systemLight = $state(false)
+    let sidebarCollapsed = $state(false)
     let light = $derived(appearance === 'Light' || (appearance === 'System' && systemLight))
     let privateConversation = $derived(page === 'Messages' && !!activeConversation)
     const navigation = [
@@ -45,7 +46,7 @@
     })
 </script>
 
-<section class="world-shell" class:world-shell-light={light} class:world-shell-compact={compact} aria-label="Elsewhere world">
+<section class="world-shell" class:world-shell-light={light} class:world-shell-compact={compact} class:world-shell-sidebar-collapsed={sidebarCollapsed} aria-label="Elsewhere world">
     <header class="world-shell-header">
         <div class="world-shell-brand"><SocialBrand /></div>
         <nav class="world-shell-breadcrumbs" aria-label="Breadcrumb">
@@ -72,11 +73,18 @@
     </header>
     <div class="world-shell-body">
         <aside class="world-shell-sidebar" aria-label="Your world">
-            <button class="world-shell-world-picker" onclick={onSetup} aria-label="Edit world setup"><span class="world-shell-dot" aria-hidden="true"></span><span>{worldName || 'Your world'}</span><ChevronDown size={15} /></button>
+            <div class="world-shell-sidebar-top">
+                <button class="world-shell-world-picker" onclick={onSetup} aria-label="Edit world setup"><span class="world-shell-dot" aria-hidden="true"></span><span>{worldName || 'Your world'}</span><ChevronDown size={15} /></button>
+                <button type="button" class="world-shell-sidebar-toggle" aria-controls="world-desktop-navigation" aria-expanded={!sidebarCollapsed}
+                    aria-label={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'} title={sidebarCollapsed ? 'Expand side menu' : 'Collapse side menu'}
+                    onclick={() => sidebarCollapsed = !sidebarCollapsed}>
+                    {#if sidebarCollapsed}<PanelLeftOpen size={20} aria-hidden="true" />{:else}<PanelLeftClose size={20} aria-hidden="true" />{/if}
+                </button>
+            </div>
             <button class="world-shell-setup" onclick={onSetup}>Edit world setup</button>
-            <nav class="world-shell-navigation" aria-label="World navigation">
+            <nav id="world-desktop-navigation" class="world-shell-navigation" aria-label="World navigation">
                 {#each navigation as item}
-                    <button aria-current={page === item.page ? 'page' : undefined} onclick={() => onNavigate(item.page)}><item.icon size={20} aria-hidden="true" /><span>{item.label}</span>{#if item.page === 'Messages' && unreadConversations}<span class="world-unread" aria-label={`${unreadConversations} unread conversations`}>{unreadConversations}</span>{/if}</button>
+                    <button aria-current={page === item.page ? 'page' : undefined} aria-label={item.page === 'Messages' && unreadConversations ? `Messages, ${unreadConversations} unread conversations` : item.label} title={item.label} onclick={() => onNavigate(item.page)}><item.icon size={20} aria-hidden="true" /><span class="world-shell-nav-label">{item.label}</span>{#if item.page === 'Messages' && unreadConversations}<span class="world-unread" aria-hidden="true">{unreadConversations}</span>{/if}</button>
                 {/each}
             </nav>
             <div class="world-shell-note"><Sparkles size={22} aria-hidden="true" /><p>Another life.<br />Little moments that<br />feel real.</p><small>Your story unfolds here.</small></div>
