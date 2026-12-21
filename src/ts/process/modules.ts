@@ -253,8 +253,8 @@ export async function readModule(buf:Buffer):Promise<RisuModule> {
     return module
 }
 
-export async function importModule(){
-    const f = await selectSingleFile(['json', 'lorebook', 'risum', 'charx'])
+export async function importModule(kind?: 'lorebook'){
+    const f = await selectSingleFile(kind === 'lorebook' ? ['json', 'lorebook'] : ['json', 'lorebook', 'risum', 'charx'])
     if(!f){
         return
     }
@@ -293,6 +293,12 @@ export async function importModule(){
     }
     try {
         const importData = JSON.parse(Buffer.from(fileData).toString())
+        const isRisuLorebook = importData?.type === 'risu' && Array.isArray(importData.data)
+        const hasExternalEntries = !!importData?.entries && typeof importData.entries === 'object'
+        if(kind === 'lorebook' && !isRisuLorebook && !hasExternalEntries){
+            alertError(language.errors.noData)
+            return
+        }
         if(importData.type === 'risuModule'){
             if(
                 (!importData.name)

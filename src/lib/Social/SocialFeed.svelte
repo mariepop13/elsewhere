@@ -11,6 +11,7 @@
     import NativeSettings from '../Setting/Settings.svelte'
     import CharConfig from '../SideBars/CharConfig.svelte'
     import { importCharacter, exportChar } from 'src/ts/characterCards'
+    import { importModule } from 'src/ts/process/modules'
     import { createNewGroup, createNewCharacter } from 'src/ts/characters'
     import { worldMemoryEngine } from 'src/ts/social/worldKnowledge'
     import { createWorldMessageReadState, worldUnreadConversationCount } from 'src/ts/social/worldMessages'
@@ -253,6 +254,21 @@
     let modelName = $derived(DBState.db.aiModel === 'openrouter' ? DBState.db.openrouterRequestModel || getModelInfo(DBState.db.aiModel).name : DBState.db.aiModel === 'reverse_proxy' ? DBState.db.customProxyRequestModel || getModelInfo(DBState.db.aiModel).name : getModelInfo(DBState.db.aiModel).name)
 
     function openModelSettings() { openSettings(1) }
+    let libraryImportStatus = $state('')
+    let libraryImportBusy = $state(false)
+    async function importLibraryResource(kind?: 'lorebook') {
+        if (libraryImportBusy) return
+        libraryImportBusy = true
+        libraryImportStatus = ''
+        const known = new Set(DBState.db.modules.map(module => module?.id))
+        try {
+            await importModule(kind)
+            const added = DBState.db.modules.find(module => module && !known.has(module.id))
+            if (added) libraryImportStatus = `${added.name} added to Modules. It was not enabled automatically.`
+        } finally {
+            libraryImportBusy = false
+        }
+    }
     let selectedPublisher = $derived(feed.cast.find(actor => actor.characterId === publisherId))
     let selectionIdentity = $derived(socialModelIdentity())
     let profilesReady = $derived(feed.cast.length > 0 && feed.cast.every(actor => actor.publicProfile.trim()))
@@ -386,7 +402,7 @@
                 {/key}
             {/if}
             <div class="world-page-scroll" class:world-hidden={page !== 'Library'}><div class="ew-page ew-settings">
-                <div class="ew-panel"><h1>Your library</h1><p>Your native character cards, groups and personas.</p><div class="ew-actions"><button class="ew-button" disabled={$doingChat} onclick={importCharacter}>Import character cards</button><button class="ew-button" disabled={$doingChat} onclick={createNewCharacter}>New character</button><button class="ew-button" disabled={$doingChat} onclick={createNewGroup}>New group</button><button class="ew-button" onclick={() => openSettings(12)}>Manage personas</button></div></div>
+                <div class="ew-panel"><h1>Your library</h1><p>Your native character cards, groups and personas.</p><div class="ew-actions"><button class="ew-button" disabled={$doingChat} onclick={importCharacter}>Import character cards</button><button class="ew-button" disabled={$doingChat || libraryImportBusy} onclick={() => importLibraryResource()}>Import module</button><button class="ew-button" disabled={$doingChat || libraryImportBusy} onclick={() => importLibraryResource('lorebook')}>Import lorebook</button><button class="ew-button" disabled={$doingChat} onclick={createNewCharacter}>New character</button><button class="ew-button" disabled={$doingChat} onclick={createNewGroup}>New group</button><button class="ew-button" onclick={() => openSettings(12)}>Manage personas</button></div>{#if libraryImportStatus}<p role="status">{libraryImportStatus}</p>{/if}</div>
                 {#each DBState.db.characters.filter(card => !card.trashTime) as card (card.chaId)}<div class="ew-panel"><div class="ew-neighbor"><SocialAvatar name={card.name} image={card.image} size={42}/><strong>{card.name}</strong><small>{card.type === 'group' ? 'Group' : 'Character card'}</small></div><div class="ew-actions"><button class="ew-button" onclick={() => openMessage(card.chaId)}>Messages</button><button class="ew-button" disabled={$doingChat} onclick={() => openNativeTool('character', card.chaId, card.chats[card.chatPage]?.id)}>Edit native card</button>{#if card.type !== 'group'}<button class="ew-button" onclick={() => exportChar(DBState.db.characters.findIndex(candidate => candidate.chaId === card.chaId))}>Export card</button>{/if}</div></div>{/each}
             </div></div>
             <div class="world-page-scroll" class:world-hidden={page !== 'Settings'}><div class="ew-page">
