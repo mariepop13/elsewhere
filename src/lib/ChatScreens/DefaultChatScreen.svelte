@@ -44,9 +44,10 @@
         customStyle?: string;
         workspace?: WorldChatDraft;
         workspaceVisible?: boolean;
+        onCharacterProfile?: () => void;
     }
 
-    let { openModuleList = $bindable(false), openChatList = $bindable(false), customStyle = '', workspace, workspaceVisible = true }: Props = $props();
+    let { openModuleList = $bindable(false), openChatList = $bindable(false), customStyle = '', workspace, workspaceVisible = true, onCharacterProfile }: Props = $props();
     let messageInput:string = $state(untrack(() => workspace?.text ?? ''))
     let messageInputTranslate:string = $state(untrack(() => workspace?.translatedText ?? ''))
     let openMenu = $state(false)
@@ -854,6 +855,7 @@
             
             <Chats
                 presentation={workspace ? 'world' : 'native'}
+                {onCharacterProfile}
                 bind:this={chatsInstance}
                 viewportActive={workspace ? workspaceVisible : undefined}
                 messages={currentChat}
@@ -871,6 +873,7 @@
                 {#if DBState.db.characters[$selectedCharID].type !== 'group' }
                     <Chat
                         presentation={workspace ? 'world' : 'native'}
+                        {onCharacterProfile}
                         character={createSimpleCharacter(DBState.db.characters[$selectedCharID])}
                         name={DBState.db.characters[$selectedCharID].name}
                         message={DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].fmIndex === -1 ? DBState.db.characters[$selectedCharID].firstMessage :

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ArrowLeft, ArrowLeftRightIcon, ArrowRight, BookmarkIcon, BotIcon, CopyIcon, PowerOff, GitBranch, HamburgerIcon, LanguagesIcon, MenuIcon, PencilIcon, RefreshCcwIcon, SplitIcon, TrashIcon, UserIcon, Volume2Icon, Scissors } from "@lucide/svelte"
+    import { ArrowLeft, ArrowLeftRightIcon, ArrowRight, ChevronRight, BookmarkIcon, BotIcon, CopyIcon, PowerOff, GitBranch, HamburgerIcon, LanguagesIcon, MenuIcon, PencilIcon, RefreshCcwIcon, SplitIcon, TrashIcon, UserIcon, Volume2Icon, Scissors } from "@lucide/svelte"
     import { aiLawApplies, changeChatTo, foldChatToMessage, getFileSrc, createChatCopyName } from "src/ts/globalApi.svelte"
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme"
     import { longpress } from "src/ts/gui/longtouch"
@@ -43,6 +43,7 @@
     let bodyRoot:HTMLElement|null = $state(null)
     interface Props {
         presentation?: 'native' | 'world';
+        onCharacterProfile?: () => void;
         message?: string;
         name?: string;
         largePortrait?: boolean;
@@ -69,6 +70,7 @@
 
     let {
         presentation = 'native',
+        onCharacterProfile,
         message = $bindable(''),
         name = '',
         largePortrait = false,
@@ -1214,7 +1216,13 @@
         {/if}
         <div class="world-message-content">
             <div class="world-message-meta">
-                {#if !blankMessage}<strong>{name}</strong>{/if}
+                {#if normalBody && role === 'char' && onCharacterProfile}
+                    <button type="button" class="world-message-profile" aria-label={`View profile for ${name}`} onclick={onCharacterProfile}>
+                        <strong>{name}</strong><ChevronRight size={14} aria-hidden="true" />
+                    </button>
+                {:else if !blankMessage}
+                    <strong>{name}</strong>
+                {/if}
                 {@render genInfo()}
                 <button type="button" class="world-message-more" aria-label={`Message actions for ${name || 'message'}`} aria-haspopup="dialog" aria-expanded={worldActionsOpen} onclick={() => worldActionsOpen = true}>⋯</button>
             </div>

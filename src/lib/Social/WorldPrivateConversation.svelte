@@ -61,7 +61,7 @@
                 onOpen={chatId => { versionsOpen = false; onOpenVariant(chatId) }}
                 onNew={() => { versionsOpen = false; onNewVariant() }} />
         </WorldDialog>
-        <div class="world-conversation-engine"><ChatScreen presentation="world" {workspace} workspaceVisible={visible && matches}/></div>
+        <div class="world-conversation-engine"><ChatScreen presentation="world" {workspace} workspaceVisible={visible && matches} onCharacterProfile={onProfile}/></div>
     {:else}<div class="world-chat-empty"><p>This conversation is no longer available.</p><button onclick={onBack}>Back to messages</button></div>{/if}
 </section>
 <style>

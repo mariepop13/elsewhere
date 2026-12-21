@@ -20,6 +20,7 @@
         presentation = 'native',
         messages,
         viewportActive,
+        onCharacterProfile,
         currentCharacter,
         onReroll,
         unReroll,
@@ -31,6 +32,7 @@
     }:{
         presentation?: 'native' | 'world'
         viewportActive?: boolean
+        onCharacterProfile?: () => void
         messages: Message[]
         currentCharacter: character|groupChat
         onReroll: () => void
@@ -124,6 +126,7 @@
                     target: b,
                     props: {
                         presentation,
+                        onCharacterProfile: currentCharacter.type !== 'group' ? onCharacterProfile : undefined,
                         message: message.data,
                         isLastMemory: false,
                         idx: i,

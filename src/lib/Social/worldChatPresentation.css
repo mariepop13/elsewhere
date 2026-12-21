@@ -274,3 +274,15 @@
         outline-offset: 2px;
     }
 }
+
+.world-private .world-native-engine .world-message-meta .world-message-profile {
+    justify-content: flex-start;
+    flex-shrink: 1;
+    min-width: min(44px, 100%);
+    max-width: 100%;
+    gap: 4px;
+    padding-inline: 4px;
+    color: var(--world-text, var(--risu-theme-textcolor));
+    text-align: start;
+}
+.world-private .world-native-engine .world-message-profile svg { flex-shrink: 0; }
