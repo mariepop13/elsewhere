@@ -5,6 +5,7 @@
     import { get } from 'svelte/store'
     import WorldShell from './WorldShell.svelte'
     import WorldMessages from './WorldMessages.svelte'
+    import WorldEvents from './WorldEvents.svelte'
     import WorldKnowledge from './WorldKnowledge.svelte'
     import WorldDialog from './WorldDialog.svelte'
     import WorldGroupDetails from './WorldGroupDetails.svelte'
@@ -34,7 +35,7 @@
     import { language } from 'src/lang'
     import { DBState, settingsOpen, SettingsMenuIndex, MobileGUI, MobileGUIStack, MobileSideBar, selectedCharID } from 'src/ts/stores.svelte'
     import { createSocialFeed, createSocialPost, socialPersonaAuthor, MAX_CAST, MAX_POST_LENGTH, MAX_PROFILE_LENGTH, SocialGeneration, eligibleSocialActors } from 'src/ts/social/socialFeed'
-    import { generateSocialPublication, generateSocialResponse, socialModelIdentity, socialModelSupported } from 'src/ts/social/socialProvider'
+    import { generateWorldEvent, generateSocialPublication, generateSocialResponse, socialModelIdentity, socialModelSupported } from 'src/ts/social/socialProvider'
     import SocialAvatar from './SocialAvatar.svelte'
     import SocialWorldSetup from './SocialWorldSetup.svelte'
     import { applySocialSetup, type SocialSetupDraft } from 'src/ts/social/socialSetup'
@@ -369,6 +370,7 @@
                         <div class="ew-tabs" aria-label="Feed order"><button aria-pressed={!recent} onclick={() => recent = false}>For you</button><button aria-pressed={recent} onclick={() => recent = true}>Recent</button><small>{recent ? 'All public history' : 'Life around your current circle'}</small></div>
                         <form class="ew-composer" onsubmit={publish}><div class="ew-composer-body"><button class="ew-avatar-button" aria-label="Your profile" onclick={() => openProfile(author.id)}><SocialAvatar name={author.name} image={author.image} size={42} /></button><SocialMentionInput bind:value={feed.draft} bind:input={composerInput} {targets} label="Write a post" placeholder={`What's new in your world, ${author.name}? Try @someone`} maxlength={MAX_POST_LENGTH} rows={2} /></div><div class="ew-composer-footer"><select aria-label="Post audience" bind:value={audience}><option>Public</option><option>My circle</option></select><select aria-label="Post as" bind:value={authorChoice}><option value={-1}>{feed.setup?.you.name ?? DBState.db.username}</option>{#each DBState.db.personas as persona, index}<option value={index}>{persona.name}</option>{/each}</select><small>{feed.draft.length}/{MAX_POST_LENGTH}</small><button class="ew-button ew-primary" type="submit" disabled={!feed.draft.trim()}>Post <ArrowRight size={15} /></button></div></form>
                         {#if feed.quoteDraft}<button class="ew-button" onclick={() => quoteOpen = true}>Resume quote draft</button>{/if}
+                        <WorldEvents {feed} persona={author} story={{ world: DBState.db, generate: generateWorldEvent, identity: selectionIdentity, language: DBState.db.language, model: modelName, ready: supported && !!limits && !busyPost && !$doingChat }} active={page === 'Feed' && !setupOpen && !nativePanel} />
                         {#if !timeline.length}<div class="ew-empty"><h2>A story waiting to happen.</h2><p>Share a first moment, or invite a character to publish. Your world starts with your choices.</p><button class="ew-button" onclick={openSetup}>{feed.setup ? 'Edit world setup' : 'Set up your world'}</button></div>{/if}
                         {#each timeline as entry (entry.id)}
                             {#if entry.post}

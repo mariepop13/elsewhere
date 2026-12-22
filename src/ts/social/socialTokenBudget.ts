@@ -18,7 +18,7 @@ export async function preflightSocialContexts(contexts: PublicReactionContext[],
     }
 }
 
-async function preflightMessages(messages: { content: string }[], limits: SocialLimits, count: SocialTokenCounter) {
+export async function preflightMessages(messages: { content: string }[], limits: SocialLimits, count: SocialTokenCounter) {
     let input = 3
     for (const message of messages) {
         const tokens = await count(message.content)

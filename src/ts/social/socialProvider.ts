@@ -1,3 +1,5 @@
+import type { WorldEventGenerator } from './eventStory'
+import { preflightMessages, countSocialTokens } from './socialTokenBudget'
 import { getDatabase } from '../storage/database.svelte'
 import { getModelInfo, LLMFormat } from '../model/modellist'
 import { requestChatDataMain } from '../process/request/request'
@@ -46,6 +48,12 @@ export async function generateSocialResponse(
 
 export async function generateSocialPublication(context: PublicPublicationContext, signal: AbortSignal, limits: SocialLimits): Promise<string> {
     return requestPublicMessages(socialPublicationMessages(context), signal, limits)
+}
+
+export const generateWorldEvent: WorldEventGenerator = async (messages, signal, limits) => {
+    await preflightMessages(messages, limits, countSocialTokens)
+    signal.throwIfAborted()
+    return requestPublicMessages(messages, signal, limits)
 }
 
 async function requestPublicMessages(messages: { role: 'system' | 'user'; content: string }[], signal: AbortSignal, limits: SocialLimits): Promise<string> {
