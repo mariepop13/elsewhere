@@ -1,3 +1,4 @@
+import type { WorldEventEntry } from './worldEvents'
 import { canActorSeeSocialPost, publicSocialPostText, socialPublicComments, type SocialComment, type SocialQuote, type SocialRepost, type SocialCommentDraft, type SocialPreferences } from './socialInteractions'
 import { publicSocialWorld, publicSocialActor, type SocialWorldSetup } from './socialSetup'
 import { buildPublicRelationshipContext, type PublicRelationshipContext } from './socialRelations'
@@ -76,6 +77,7 @@ export interface SocialFeedState {
     setup?: SocialWorldSetup
     reposts?: SocialRepost[]
     handles?: Record<string, string>
+    worldEventJournal?: WorldEventEntry[]
     commentDrafts?: Record<string, SocialCommentDraft>
     quoteDraft?: { postId: string; text: string }
     preferences?: SocialPreferences
@@ -219,7 +221,7 @@ export function parseSocialPublication(raw: string): string {
 }
 
 export type SocialPublisher = (context: PublicPublicationContext, signal: AbortSignal, limits: SocialLimits) => Promise<string>
-const normalizedPost = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+export const normalizedPost = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 
 /** One active batch; cancellation invalidates even a transport that ignores AbortSignal. */
 export class SocialGeneration {

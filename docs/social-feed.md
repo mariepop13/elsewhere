@@ -175,3 +175,15 @@ The global Relationships page is removed. Selecting a character's name or avatar
 The knowledge panel separates explicit public facts from private settings and links to the native memory, lorebook and card editors. It does not open the Hypa V3 memory view when no summaries exist.
 
 Native UI changes are validated with the fixture-based gate described in `docs/native-ui-acceptance.md`.
+
+## World event trial
+
+Open the Feed and choose a character with a public profile. **Generate event** asks the configured social model for a scene and three actions. Choose one or write your own. **Generate consequences** sends the scene and chosen response for a second request. Both requests can incur provider charges. Public profiles, public feed activity and the visible public relationship description can inform a scene. The decision journal, circle-only posts and private chats are excluded.
+
+Review the character post and optional public relationship description. Check the relationship box only if you want to create or update that history. **Confirm & publish in Feed** saves the post and personal journal entry, plus the checked relationship note. The note is linked to the post. Removing or restricting its source excludes it from future public context. No score or date changes automatically.
+
+### Disposable browser trial
+
+Build with `VITE_ELSEWHERE_USAGE_MODE=private-local pnpm build`, then run `node qa/worldEventsGate.cjs --play`. Open the printed loopback URL on the same computer in a fresh browser profile. Use only invented data. No keys are needed. The full application uses a fake local provider and an in-memory database for this trial. Three predefined actions produce different results, free text gets a generic response, and closing the server discards the test database. Browser preferences may remain in the test profile.
+
+For the automated smoke test, run `node qa/worldEventsGate.cjs` with Playwright installed or set `PLAYWRIGHT_MODULE` to its local package path. Optionally set `QA_BROWSER_EXECUTABLE` to Chrome. This test complements the separate native UI acceptance gate.
