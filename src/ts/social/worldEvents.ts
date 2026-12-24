@@ -13,6 +13,7 @@ export interface WorldEventEntry {
     situation: string
     choice: WorldEventChoice
     response: string
+    followUp?: { timeline?: 'story' | 'real-time'; dueMinutes: number; resolution?: string }
     outcome?: { narrative: string; postId: string; actorName: string; relationship?: string }
 }
 

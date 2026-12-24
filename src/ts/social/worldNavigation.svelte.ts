@@ -1,6 +1,7 @@
+import type { WorldSimulation } from './worldSimulation'
 import type { WorldMessageReadState } from './worldMessages'
 
-export type WorldPage = 'Feed' | 'Messages' | 'Library' | 'Settings'
+export type WorldPage = 'Feed' | 'Messages' | 'Events' | 'Journal' | 'Profile' | 'Settings' | 'Library'
 export interface WorldConversation { characterId: string; chatId?: string }
 export interface WorldConversationHeading { characterId: string; name: string; image?: string }
 export type NativeWorldTool = 'memory' | 'lorebook' | 'character' | 'settings'
@@ -17,6 +18,7 @@ export interface WorldChatDraft {
     loadPages?: number
 }
 export interface WorldWorkspacePreferences {
+    simulation?: WorldSimulation
     /** Private versioned relationship slot, preserved opaquely when unavailable. */
     relationshipWorkspace?: unknown
     defaultHome?: 'world' | 'classic'
