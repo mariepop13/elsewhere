@@ -111,6 +111,11 @@ async function run() {
 
         const checkpoint = name => { assert.deepEqual(errors, [], 'JavaScript error'); assert.deepEqual(unexpected, [], 'Unplanned network request'); passed.push(name); console.log('PASS', name); };
         const nav = async name => {
+            if (name === 'Library' && !await page.locator('nav:visible').getByRole('button', { name: /^Library/ }).count()) {
+                await nav('Settings');
+                await page.getByRole('button', { name: 'Library', exact: true }).click();
+                return;
+            }
             const desktop = page.locator('.world-shell-navigation').getByRole('button', { name: new RegExp('^' + name) });
             await (await desktop.isVisible() ? desktop : page.locator('.world-shell-bottomnav').getByRole('button', { name: new RegExp('^' + name) })).click();
         };

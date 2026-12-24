@@ -39,7 +39,7 @@
     dialog::backdrop{background:rgb(0 0 0 / .45)}
     header{display:flex;align-items:center;gap:12px;margin-bottom:12px}h2{font-size:16px;font-weight:600;flex:1}header button{min-width:44px;min-height:44px;font-size:24px;border-radius:8px}
     .world-dialog-content :global(button){min-height:44px;gap:8px;border-radius:8px;padding:8px;text-align:left}
-    .world-dialog-content :global(button:hover){background:var(--world-canvas,var(--risu-theme-darkbg))}
+    .world-dialog-content :global(button:not(.ew-primary):hover){background:var(--world-canvas,var(--risu-theme-darkbg))}
     :global(.world-dialog-content button:focus-visible),header button:focus-visible{outline:2px solid var(--world-mint,var(--risu-theme-selected));outline-offset:2px}
     @media(max-width:700px){dialog{margin:auto auto 12px}}
 </style>

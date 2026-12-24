@@ -8,8 +8,8 @@
     import SocialAvatar from './SocialAvatar.svelte'
     import WorldRelationships from './WorldRelationships.svelte'
     import SocialRelationships from './SocialRelationships.svelte'
-    let { target, feed, personaId, onclose, onmessage, onpost }: {
-        target?: SocialTarget; feed: SocialFeedState; personaId?: string
+    let { advanced = true, target, feed, personaId, onclose, onmessage, onpost }: {
+        advanced?: boolean; target?: SocialTarget; feed: SocialFeedState; personaId?: string
         onclose: () => void; onmessage: (id: string) => void; onpost: (id: string) => void
     } = $props()
     let dialog = $state<HTMLDialogElement>()
@@ -39,7 +39,7 @@
             <div class="ew-profile-stats"><span><strong>{posts}</strong> public posts</span></div>
             {#if target.characterId}<div class="ew-actions"><button class="ew-button ew-primary" onclick={() => target?.characterId && onmessage(target.characterId)}><MessageCircle size={16} />Message</button></div>
                 {#if publicFacts}<section aria-label="Public starting facts"><h3>Known in this world</h3><p class="ew-profile-bio">{publicFacts}</p></section>{/if}
-                {#key contextKey}<WorldRelationships {feed} characterId={target.characterId} {personaId} {onpost} /><SocialRelationships {feed} characterId={target.characterId} {personaId} {onpost} />{/key}
+                {#if advanced}{#key contextKey}<WorldRelationships {feed} characterId={target.characterId} {personaId} {onpost} /><SocialRelationships {feed} characterId={target.characterId} {personaId} {onpost} />{/key}{/if}
             {/if}
         </div>
     {/if}

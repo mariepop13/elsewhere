@@ -56,3 +56,9 @@
 .world-shell.world-shell-light .settings-shell {
     --world-on-action: var(--risu-theme-bgcolor);
 }
+
+/* Secondary text must remain readable on elevated and selected surfaces. */
+.social-world.ew-light,
+.world-shell.world-shell-light {
+    --risu-theme-textcolor2: #475569;
+}
