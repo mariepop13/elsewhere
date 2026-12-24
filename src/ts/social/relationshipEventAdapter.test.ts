@@ -33,6 +33,20 @@ describe('explicit command adapter', () => {
         const ctx = context(); Object.assign(ctx, record(ctx, prepare(initialize(), ctx))); ctx.sources.push({ source: post, visibility: 'public', exists: true, knownBy: [relation.subject, relation.other] });
         expect(() => prepare({ ...initialize(post), commandId: 'public-adjust', time: 2000, actionType: 'relationship.adjusted', values: { trust: 5 } }, ctx)).toThrow('baseline');
     });
+    it('rejects a public initializer that would replace a private score, while allowing an unknown metric', () => {
+        const ctx = context();
+        Object.assign(ctx, record(ctx, prepare(initialize(), ctx)));
+        ctx.sources.push({ source: post, visibility: 'public', exists: true, knownBy: [relation.subject, relation.other] });
+        const command = { ...initialize(post), commandId: 'public-initialize', time: 2000, values: { trust: 80 } };
+        expect(() => prepare(command, ctx)).toThrow('Review the relationship from your private perspective');
+        expect(ctx.ledger.events).toHaveLength(1);
+
+        const next = record(ctx, prepare({ ...command, values: { familiarity: 25 } }, ctx));
+        const participantView = project(next.ledger, next.registry, relation, access, ctx.sources);
+        const publicView = project(next.ledger, next.registry, relation, { ...access, audience: { mode: 'public' } }, ctx.sources);
+        expect(participantView.scores).toMatchObject({ trust: 35, familiarity: 25 });
+        expect(publicView.scores).toMatchObject({ trust: null, familiarity: 25 });
+    });
     it('supports explicit qualitative notes without numerical inference', () => {
         const ctx = context(note);
         const cmd: ExplicitRelationshipCommand = { commandId: 'note-command', relation, source: note, time: 2000, scope: 'private', knownBy: [relation.subject], actionType: 'relationship.noted', explanation: 'A records a chosen starting note.', description: 'A remains cautious around B.' };

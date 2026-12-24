@@ -1,7 +1,7 @@
 <script lang="ts">
     import { v4 } from 'uuid'
     import { doingChat } from 'src/ts/process/index.svelte'
-    import { untrack } from 'svelte'
+    import { tick, untrack } from 'svelte'
     import { DBState } from 'src/ts/stores.svelte'
     import { saving } from 'src/ts/globalApi.svelte'
     import type { SocialFeedState } from 'src/ts/social/socialFeed'
@@ -17,6 +17,8 @@
     let noteId = $state('')
     let openedEventId = $state('')
     let status = $state('')
+    let publicSourceSelect = $state<HTMLSelectElement>()
+    let privateInteractionButton = $state<HTMLButtonElement>()
     const ownerDatabase = untrack(() => DBState.db)
     let loaded = $derived(loadNativeRelationships(DBState.db.worldWorkspace?.relationshipWorkspace))
     let persona = $derived(DBState.db.personas.filter(persona => persona.id === personaId).length === 1 ? DBState.db.personas.find(persona => persona.id === personaId) : undefined)
@@ -29,7 +31,7 @@
     let source = $derived.by((): SourceReference | undefined => {
         if (loaded.status !== 'ready' || !relation) return undefined
         if (publicView) {
-            const post = feed.posts.find(post => post.id === selectedPost)
+            const post = publicPosts.find(post => post.id === selectedPost)
             return post ? nativePublicSource(loaded.workspace, relation, post) : undefined
         }
         return noteId ? { ...loaded.workspace.binding, kind: 'authored_note', ownerId: loaded.workspace.binding.ownerId, recordId: noteId, participants: [relation.subject, relation.other] } : undefined
@@ -56,12 +58,24 @@
         DBState.db.worldWorkspace.relationshipWorkspace = createNativeRelationships(v4)
     }
     function clearEditor() { noteId = ''; selectedPost = ''; openedEventId = ''; status = '' }
-    function record(command: ExplicitRelationshipCommand) {
+    function prepare(command: ExplicitRelationshipCommand) {
         if ($doingChat || DBState.db !== ownerDatabase || !relation || !source || JSON.stringify(command.source) !== JSON.stringify(source)) throw new Error('Source or save changed. Select the interaction again.')
-        const next = recordNativeRelationship(DBState.db.worldWorkspace?.relationshipWorkspace, command, relation, feed, personaIds, characterIds)
+        return recordNativeRelationship(DBState.db.worldWorkspace?.relationshipWorkspace, command, relation, feed, personaIds, characterIds)
+    }
+    function preview(command: ExplicitRelationshipCommand) {
+        const candidate = loadNativeRelationships(prepare(command))
+        if (candidate.status !== 'ready' || !relation) throw new Error('Cannot preview this relationship.')
+        return nativeRelationshipView(candidate, relation, feed, personaIds, characterIds, publicView)
+    }
+    async function record(command: ExplicitRelationshipCommand) {
+        const next = prepare(command)
+        const focusTarget = publicView ? publicSourceSelect : privateInteractionButton
         // Existing database autosave owns durability; acknowledge the native state transaction.
         DBState.db.worldWorkspace.relationshipWorkspace = next
-        if (command.source.kind === 'authored_note') noteId = ''
+        clearEditor()
+        status = 'Interaction recorded.'
+        await tick()
+        if (focusTarget?.isConnected) focusTarget.focus()
     }
     function openSource(eventId: string) {
         if (!relation || DBState.db !== ownerDatabase) return
@@ -97,20 +111,20 @@
         <RelationCard {view} subjectName={persona.name} otherName={character.name} onsource={event => openSource(event.id)} />
         {#if memories.length}<section aria-label="Recorded relationship memories"><h3>Recent memories</h3><p>Notes available to {persona.name} in this relationship.</p><ul>{#each memories as memory (memory.eventId)}<li><p class="note-text">{memory.text}</p><button class="ew-button" onclick={() => openSource(memory.eventId)}>Open recorded memory</button></li>{/each}</ul></section>{/if}
         {#if publicView}
-            <label>Public source<select value={selectedPost} onchange={event => selectedPost = event.currentTarget.value}><option value="">Choose a public publication</option>{#each publicPosts as post (post.id)}<option value={post.id}>{post.author.name}: {post.text.slice(0, 80)}</option>{/each}</select></label>
+            <label>Public source<select bind:this={publicSourceSelect} value={selectedPost} onchange={event => { selectedPost = event.currentTarget.value; status = '' }}><option value="">Choose a public publication</option>{#each publicPosts as post (post.id)}<option value={post.id}>{post.author.name}: {post.text.slice(0, 80)}</option>{/each}</select></label>
         {:else}
-            <button class="ew-button" disabled={$doingChat} onclick={() => { noteId = v4(); openedEventId = ''; status = '' }}>Record a private interaction</button>
+            <button bind:this={privateInteractionButton} class="ew-button" disabled={$doingChat} onclick={() => { noteId = v4(); openedEventId = ''; status = '' }}>Record a private interaction</button>
         {/if}
         {#if source}
-            {#key JSON.stringify([relation, source, publicView])}
-                <RelationshipEditor canRecord={!$doingChat} {view} {source} scope={publicView ? 'public' : 'private'} knownBy={[relation.subject, relation.other]} createCommandId={v4} oncommand={record} />
+            {#key JSON.stringify([view, source, publicView])}
+                <RelationshipEditor canRecord={!$doingChat} {view} {source} scope={publicView ? 'public' : 'private'} knownBy={[relation.subject, relation.other]} createCommandId={v4} {preview} subjectName={persona.name} otherName={character.name} oncommand={record} />
             {/key}
         {/if}
         {#if openedNote}
             <section class="ew-panel" aria-label="Private relationship source"><h3>Recorded memory</h3><p class="note-text">{openedNote.text}</p><button class="ew-button" onclick={() => openedEventId = ''}>Close note</button><button class="ew-button" disabled={$doingChat} onclick={deleteNote}>Delete note and its effects</button></section>
         {/if}
         {#if $doingChat}<p role="status">Finish or stop the current request before recording an interaction.</p>{/if}
-        {#if status}<p role="status">{status}</p>{/if}
+        <p role="status" class:status-empty={!status}>{status}</p>
     {/if}
 </section>
 
@@ -118,6 +132,7 @@
     .world-relationships { display: grid; gap: 16px; min-width: 0; margin-bottom: 24px; }
     p { line-height: 1.6; overflow-wrap: anywhere; }
     .note-text { white-space: pre-wrap; }
+    .status-empty { position: absolute; clip-path: inset(50%); }
     label { display: grid; gap: 8px; min-width: 0; }
     select { width: 100%; min-width: 0; padding: 10px; border-radius: 10px; color: var(--world-text); background: var(--world-panel); border: 1px solid var(--world-line); }
     button:focus-visible, select:focus-visible { outline: 2px solid var(--risu-theme-focus); outline-offset: 3px; }
