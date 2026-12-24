@@ -1,6 +1,9 @@
 <script lang="ts">
     import { advanceScene } from 'src/ts/social/worldSimulation'
     import type { StoryWorld } from 'src/ts/social/eventRelationship'
+    import { reminderTimeline } from 'src/ts/social/reminderClock'
+    import WorldFollowUp from './WorldFollowUp.svelte'
+    import { changeFollowUp, followUpDue, worldMinutes } from 'src/ts/social/worldFollowUp'
     import EventStory from './EventStory.svelte'
     import type { WorldEventGenerator } from 'src/ts/social/eventStory'
     import WorldDialog from './WorldDialog.svelte'
@@ -57,6 +60,11 @@
     let ownerPersona = ''
     const radioName = $props.id()
     let entries = $derived(readWorldEvents(feed, persona.id))
+
+    let timeline = $derived(reminderTimeline(story?.world?.worldWorkspace))
+    let now = $derived(worldMinutes(story?.world?.worldWorkspace))
+    let due = $derived(entries.filter((entry) => followUpDue(entry, now, timeline)))
+    let journal = $derived(due.length ? [...due, ...entries.filter((entry) => !followUpDue(entry, now, timeline))] : entries)
 
     $effect(() => {
         feed
@@ -131,10 +139,12 @@
     <p role="status" class="ew-muted">{status}</p>
     {#if section !== 'Events'}
     <details bind:open={journalOpen}>
-        <summary>Decision journal · {persona.name} <span class="ew-muted">({entries.length})</span></summary>
+        <summary>Decision journal · {persona.name} <span class="ew-muted">({entries.length})</span>
+            {#if due.length}<strong> · Reminders due ({due.length})</strong>{/if}
+        </summary>
         {#if entries.length}
             <ol>
-                {#each entries as entry (entry.id)}
+                {#each journal as entry (entry)}
                     <li>
                         <strong>{entry.situation}</strong>
                         <small>{worldEventChoices.find((option) => option.id === entry.choice)?.state}</small>
@@ -144,6 +154,16 @@
                                     Relationship · {entry.outcome.relationship}
                                 </p>{/if}<small>Posted by {entry.outcome.actorName} at the time of the decision</small
                             >{/if}
+                        <WorldFollowUp
+                            {entry}
+                            {now} {timeline}
+                            save={(action, note) => {
+                                if (!active) return
+                                status = changeFollowUp(feed, persona.id, entry, now, action, note, timeline)
+                                    ? 'Private reminder saved.'
+                                    : 'This reminder is no longer available.'
+                            }}
+                        />
                     </li>
                 {/each}
             </ol>
