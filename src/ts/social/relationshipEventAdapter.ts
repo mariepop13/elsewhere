@@ -38,8 +38,13 @@ export function prepareRelationshipEvent(command: ExplicitRelationshipCommand, c
         const before = { version: 1 as const, events: next.events.slice(0, next.events.findIndex(item => item.id === id)) };
         const access = command.scope === 'public' ? { ...context.access, audience: { mode: 'public' as const } } : context.access;
         const view = projectAuthorizedRelationship(before, context.registry, command.relation, access, context.sources);
+        // A public starting score must not reset a score already established for the subject.
+        const participantScores = command.scope === 'public' && command.actionType === 'relationship.initialized'
+            ? projectAuthorizedRelationship(context.ledger, context.registry, command.relation, context.access, context.sources).scores
+            : undefined;
         for (const metric of metrics) if (changes[metric]) {
             if (command.actionType === 'relationship.initialized' && view.scores[metric] !== null) throw new Error('Metric already established; record a bounded adjustment');
+            if (participantScores && participantScores[metric] !== null) throw new Error('This public starting state cannot be recorded. Review the relationship from your private perspective.');
             if (command.actionType === 'relationship.adjusted' && view.scores[metric] === null) throw new Error('Not enough interactions: establish a visible baseline first');
         }
     }

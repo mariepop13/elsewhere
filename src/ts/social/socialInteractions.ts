@@ -7,7 +7,7 @@ export interface SocialQuote { postId: string; author: SocialAuthor; text: strin
 export interface SocialRepost { id: string; postId: string; author: SocialAuthor; createdAt: number }
 export interface SocialTarget extends SocialAuthor { handle: string; publicProfile: string }
 export interface SocialCommentDraft { text: string; parentId?: string }
-export interface SocialPreferences { appearance?: 'Dark' | 'Light' | 'System'; compact?: boolean }
+export interface SocialPreferences { appearance?: 'Dark' | 'Light' | 'System'; compact?: boolean; immersive?: boolean }
 
 const projectAuthor = (author: SocialAuthor): SocialAuthor => ({ id: author.id, name: author.name, image: author.image,
     ...(author.characterId ? { characterId: author.characterId } : {}) })

@@ -19,6 +19,7 @@
     let {
         presentation = 'native',
         messages,
+        worldGreetingVisible = false,
         viewportActive,
         onCharacterProfile,
         currentCharacter,
@@ -34,6 +35,7 @@
         viewportActive?: boolean
         onCharacterProfile?: () => void
         messages: Message[]
+        worldGreetingVisible?: boolean
         currentCharacter: character|groupChat
         onReroll: () => void
         unReroll: () => void
@@ -47,6 +49,7 @@
     let chatBody: HTMLDivElement;
     let hashes: Set<number> = new Set();
     type ChatInstance = {
+        updateWorldPresentation?: (continuation: boolean, timestamp?: number, minutes?: number) => void
         updateStreamingDisplay?: (state: {
             isOptimizedStreamingMessage: boolean
             streamingOptimizationMode: StreamingDisplayOptimizationMode
@@ -67,6 +70,13 @@
             hash = 1; // Ensure hash is not zero
         }
         return hash;
+    }
+
+    function worldAuthor(message: Message | undefined): string | undefined {
+        if (!message || message.isComment || message.disabled || message.otherUser) return undefined;
+        if (message.role === 'user') return 'user';
+        const speakerId = message.saying ?? (currentCharacter.type === 'character' ? currentCharacter.chaId : undefined);
+        return speakerId ? `char:${speakerId}` : undefined;
     }
 
     const updateChatBody = () => {
@@ -100,6 +110,15 @@
         for(let i=loadStart ; i >= loadEnd; i--){
             if(i < 0) break; // Prevent out of bounds
             const message = messages[i];
+            let worldContinuation = false;
+            if (presentation === 'world') {
+                const author = worldAuthor(message);
+                // The list mounts newest first; i - 1 is the preceding bubble on screen.
+                const previousAuthor = i > loadEnd && i > 0
+                    ? worldAuthor(messages[i - 1])
+                    : i === 0 && worldGreetingVisible ? `char:${currentCharacter.chaId}` : undefined;
+                worldContinuation = author !== undefined && author === previousAuthor;
+            }
             const groupSpeaker = currentCharacter.type === 'group' && message.role === 'char'
                 ? DBState.db.characters.find((char): char is character => char.type === 'character' && char.chaId === message.saying)
                 : undefined;
@@ -126,6 +145,9 @@
                     target: b,
                     props: {
                         presentation,
+                        worldContinuation,
+                        worldTimestamp: presentation === 'world' ? message.time : undefined,
+                        worldMinutes: presentation === 'world' ? message.worldMinutes : undefined,
                         onCharacterProfile: currentCharacter.type !== 'group' ? onCharacterProfile : undefined,
                         message: message.data,
                         isLastMemory: false,
@@ -158,7 +180,9 @@
                 }
             }
             else{
-                mountInstances.get(currentHash)?.updateStreamingDisplay?.({
+                const instance = mountInstances.get(currentHash);
+                if (presentation === 'world') instance?.updateWorldPresentation?.(worldContinuation, message.time, message.worldMinutes);
+                instance?.updateStreamingDisplay?.({
                     isOptimizedStreamingMessage: activeStreamingMessage,
                     streamingOptimizationMode: performanceMode,
                     rawStreamingText: message.data,

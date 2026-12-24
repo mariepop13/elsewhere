@@ -6,6 +6,8 @@
     import { selectedCharID, PlaygroundStore, createSimpleCharacter, hypaV3ModalOpen, ScrollToMessageStore, additionalChatMenu, additionalFloatingActionButtons, easyPanelStore, chatPanelStore } from "../../ts/stores.svelte";
     import { tick, untrack } from 'svelte';
     import { createWorldChatViewport, isWorldChatAtBottom } from 'src/ts/social/worldChatViewport';
+    import { stampWorldMessage } from 'src/ts/social/worldSimulation';
+    import { rerollStartIndex, type RerollMessageTimestamp } from 'src/ts/process/chatRegeneration';
     import type { WorldChatDraft } from 'src/ts/social/worldNavigation.svelte';
     import Chat from "./Chat.svelte";
     import { type Message } from "../../ts/storage/database.svelte";
@@ -72,6 +74,15 @@
     })
     let currentCharacter = $derived(DBState.db.characters[$selectedCharID])
     let currentChat = $derived(currentCharacter?.chats[currentCharacter.chatPage]?.message ?? [])
+    let currentGreeting = $derived.by(() => {
+        if (currentCharacter?.type !== 'character') return undefined
+        const greetingIndex = currentCharacter.chats[currentCharacter.chatPage]?.fmIndex
+        return greetingIndex === -1 ? currentCharacter.firstMessage : currentCharacter.alternateGreetings[greetingIndex]
+    })
+    let worldGreetingVisible = $derived(
+        !!workspace && currentChat.length <= loadPages &&
+        !!currentGreeting && currentGreeting !== '{{none}}' && currentGreeting !== '{{blank}}'
+    )
     const viewportDatabase = untrack(() => DBState.db)
     const viewportCharacterId = untrack(() => currentCharacter?.chaId)
     const viewportChatId = untrack(() => currentCharacter?.chats[currentCharacter.chatPage]?.id)
@@ -187,7 +198,14 @@
             rerollid = -1
         }
 
-        let cha = DBState.db.characters[selectedChar].chats[DBState.db.characters[selectedChar].chatPage].message
+        const database = DBState.db
+        const targetCharacter = database.characters[selectedChar]
+        const targetChat = targetCharacter.chats[targetCharacter.chatPage]
+        const fromWorld = !!workspace
+        const targetIsCurrent = () => DBState.db === database && $selectedCharID === selectedChar &&
+            database.characters[selectedChar]?.chats[database.characters[selectedChar].chatPage] === targetChat
+        let cha = targetChat.message
+        let newMessage: Message | undefined
 
         if(messageInput.startsWith('/')){
             const commandProcessed = await processMultiCommand(messageInput)
@@ -208,11 +226,11 @@
             if(DBState.db.characters[selectedChar].type !== 'group'){
                 if(cha.length === 0 || cha[cha.length - 1].role !== 'user'){
                     if(DBState.db.useSayNothing){
-                        cha.push({
+                        newMessage = {
                             role: 'user',
                             data: '*says nothing*',
                             name: $ConnectionOpenStore ? DBState.db.username : null
-                        })
+                        }
                     }
                 }
             }
@@ -225,29 +243,37 @@
                     cha = triggerResult.chat.message
                 }
 
-                cha.push({
+                newMessage = {
                     role: 'user',
                     data: await processScript(char,messageInput,'editinput'),
                     time: Date.now(),
                     name: $ConnectionOpenStore ? DBState.db.username : null
-                })
+                }
             }
             else{
-                cha.push({
+                newMessage = {
                     role: 'user',
                     data: messageInput,
                     time: Date.now(),
                     name: $ConnectionOpenStore ? DBState.db.username : null
-                })
+                }
             }
+        }
+        if (fromWorld && !targetIsCurrent()) return
+        if (newMessage) {
+            if (fromWorld) newMessage.time ??= Date.now()
+            cha.push(newMessage)
         }
         messageInput = ''
         messageInputTranslate = ''
         DBState.db.characters[selectedChar].chats[DBState.db.characters[selectedChar].chatPage].message = cha
+        if (fromWorld && !continueResponse && newMessage) {
+            stampWorldMessage(database, targetChat.message[targetChat.message.length - 1])
+        }
         rerolls = []
         await sleep(10)
         updateInputSizeAll()
-        await sendChatMain(continueResponse)
+        if (!fromWorld || targetIsCurrent()) await sendChatMain(continueResponse)
 
     }
 
@@ -255,55 +281,47 @@
         if($doingChat){
             return
         }
+        const character = DBState.db.characters[$selectedCharID]
+        const chat = character.chats[character.chatPage]
+        const messages = chat.message
+        const startIndex = rerollStartIndex(messages)
+        if(startIndex === undefined){
+            return
+        }
         if(lastCharId !== $selectedCharID){
             rerolls = []
             rerollid = -1
         }
-        const genId = DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message.at(-1)?.generationInfo?.generationId
+        const previousMessage = messages[messages.length - 1]
+        const genId = previousMessage.generationInfo?.generationId
         if(genId){
             const r = Prereroll(genId)
             if(r){
-                DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message[DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message.length - 1].data = r
+                previousMessage.data = r
                 return
             }
         }
         if(rerollid < rerolls.length - 1){
             if(Array.isArray(rerolls[rerollid + 1])){
                 rerollid += 1
-                let rerollData = safeStructuredClone(rerolls[rerollid])
-                let msgs = DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message
+                const rerollData = safeStructuredClone(rerolls[rerollid])
                 for(let i = 0; i < rerollData.length; i++){
-                    msgs[msgs.length - rerollData.length + i] = rerollData[i]
+                    messages[messages.length - rerollData.length + i] = rerollData[i]
                 }
-                DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message = msgs
+                chat.message = messages
             }
             return
         }
         if(rerolls.length === 0){
-            rerolls.push(safeStructuredClone([DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message.at(-1)]))
+            rerolls.push(safeStructuredClone([previousMessage]))
             rerollid = rerolls.length - 1
         }
-        let cha = safeStructuredClone(DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message)
-        if(cha.length === 0 ){
-            return
-        }
         openMenu = false
-        const saying = cha[cha.length - 1].saying
-        let sayingQu = 2
-        while(cha[cha.length - 1].role !== 'user'){
-            if(cha[cha.length - 1].saying === saying){
-                sayingQu -= 1
-                if(sayingQu === 0){
-                    break
-                }
-            }
-            let msg = cha.pop()
-            if(!msg){
-                return
-            }
-        }
-        DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message = cha
-        await sendChatMain()
+        const timestamps = workspace ? messages.slice(startIndex).map(({ saying, time, worldMinutes }) => ({
+            saying, time, worldMinutes,
+        })) : undefined
+        chat.message = safeStructuredClone(messages.slice(0, startIndex))
+        await sendChatMain(false, timestamps)
     }
 
     async function unReroll() {
@@ -338,7 +356,7 @@
 
     let abortController:null|AbortController = null
 
-    async function sendChatMain(continued:boolean = false) {
+    async function sendChatMain(continued = false, rerollTimestamps?: RerollMessageTimestamp[]) {
 
         let previousLength = DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message.length
         messageInput = ''
@@ -346,7 +364,9 @@
         try {
             await sendChat(-1, {
                 signal:abortController.signal,
-                continue:continued
+                continue:continued,
+                worldMessageMode: workspace ? (rerollTimestamps?.length ? 'reroll' : 'new') : undefined,
+                worldRerollTimestamps: rerollTimestamps
             })
             if(previousLength < DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message.length){
                 rerolls.push(safeStructuredClone(DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message).slice(previousLength))
@@ -859,6 +879,7 @@
                 bind:this={chatsInstance}
                 viewportActive={workspace ? workspaceVisible : undefined}
                 messages={currentChat}
+                {worldGreetingVisible}
                 loadPages={loadPages}
                 onReroll={reroll}
                 unReroll={unReroll}
@@ -876,8 +897,7 @@
                         {onCharacterProfile}
                         character={createSimpleCharacter(DBState.db.characters[$selectedCharID])}
                         name={DBState.db.characters[$selectedCharID].name}
-                        message={DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].fmIndex === -1 ? DBState.db.characters[$selectedCharID].firstMessage :
-                            DBState.db.characters[$selectedCharID].alternateGreetings[DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].fmIndex]}
+                        message={currentGreeting}
                         role='char'
                         img={getCharImage(DBState.db.characters[$selectedCharID].image, 'css')}
                         idx={-1}

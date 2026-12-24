@@ -1,5 +1,9 @@
 <script lang="ts">
+    import { advanceScene } from 'src/ts/social/worldSimulation'
     import type { StoryWorld } from 'src/ts/social/eventRelationship'
+    import { reminderTimeline } from 'src/ts/social/reminderClock'
+    import WorldFollowUp from './WorldFollowUp.svelte'
+    import { changeFollowUp, followUpDue, worldMinutes } from 'src/ts/social/worldFollowUp'
     import EventStory from './EventStory.svelte'
     import type { WorldEventGenerator } from 'src/ts/social/eventStory'
     import WorldDialog from './WorldDialog.svelte'
@@ -19,8 +23,14 @@
         feed,
         persona,
         active,
+        advanced,
+        section,
+        onIncoming,
         story,
     }: {
+        advanced?: boolean
+        section?: 'Events' | 'Journal'
+        onIncoming?: (name: string) => void
         story?: {
             world?: StoryWorld
             generate: WorldEventGenerator
@@ -34,6 +44,12 @@
         active: boolean
     } = $props()
     let open = $state(false)
+    const showTools = $derived(advanced ?? !story?.ready)
+    function notifyIncoming(name: string) {
+        if (onIncoming) onIncoming(name)
+        else status = 'New message from ' + name + '.'
+    }
+
     let journalOpen = $state(false)
     let status = $state('')
     let situation = $state('')
@@ -45,10 +61,16 @@
     const radioName = $props.id()
     let entries = $derived(readWorldEvents(feed, persona.id))
 
+    let timeline = $derived(reminderTimeline(story?.world?.worldWorkspace))
+    let now = $derived(worldMinutes(story?.world?.worldWorkspace))
+    let due = $derived(entries.filter((entry) => followUpDue(entry, now, timeline)))
+    let journal = $derived(due.length ? [...due, ...entries.filter((entry) => !followUpDue(entry, now, timeline))] : entries)
+
     $effect(() => {
         feed
         persona.id
         active
+        if (section === 'Journal') journalOpen = true
         return () => {
             open = false
             pending = undefined
@@ -92,31 +114,37 @@
 </script>
 
 <section class="ew-panel events" aria-label="World events">
+    {#if section !== 'Journal'}
     <header>
         <div>
             <h2 class="ew-post-name">World events</h2>
             <p class="ew-muted">Decide what happens next, then keep a record.</p>
         </div>
-        <button class="ew-button" onclick={start}>{story ? 'Manual entry' : 'New event'}</button>
+        {#if showTools}<button class="ew-button" onclick={start}>{story ? 'Manual entry' : 'New event'}</button>{/if}
     </header>
     {#if story}
-        <EventStory
+        <EventStory {...{ advanced: showTools, onIncoming: notifyIncoming }}
             {feed}
             {persona}
             {active}
             {...story}
             onSaved={() => {
+                if (story?.world) advanceScene(story.world)
                 journalOpen = true
                 status = 'Decision saved and character post published.'
             }}
         />
     {/if}
+    {/if}
     <p role="status" class="ew-muted">{status}</p>
+    {#if section !== 'Events'}
     <details bind:open={journalOpen}>
-        <summary>Decision journal · {persona.name} <span class="ew-muted">({entries.length})</span></summary>
+        <summary>Decision journal · {persona.name} <span class="ew-muted">({entries.length})</span>
+            {#if due.length}<strong> · Reminders due ({due.length})</strong>{/if}
+        </summary>
         {#if entries.length}
             <ol>
-                {#each entries as entry (entry.id)}
+                {#each journal as entry (entry)}
                     <li>
                         <strong>{entry.situation}</strong>
                         <small>{worldEventChoices.find((option) => option.id === entry.choice)?.state}</small>
@@ -126,6 +154,16 @@
                                     Relationship · {entry.outcome.relationship}
                                 </p>{/if}<small>Posted by {entry.outcome.actorName} at the time of the decision</small
                             >{/if}
+                        <WorldFollowUp
+                            {entry}
+                            {now} {timeline}
+                            save={(action, note) => {
+                                if (!active) return
+                                status = changeFollowUp(feed, persona.id, entry, now, action, note, timeline)
+                                    ? 'Private reminder saved.'
+                                    : 'This reminder is no longer available.'
+                            }}
+                        />
                     </li>
                 {/each}
             </ol>
@@ -133,6 +171,7 @@
             <p class="ew-muted">No decisions yet for {persona.name}.</p>
         {/if}
     </details>
+    {/if}
 </section>
 
 <WorldDialog title={pending ? 'Confirm decision' : 'New world event'} bind:open {active} resetKey={feed}>

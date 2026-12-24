@@ -51,10 +51,10 @@
 .world-shell .world-shell-sidebar {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 12px;
     flex: none;
     width: 247px;
-    padding: 28px 24px 22px;
+    padding: 20px 20px 16px;
     overflow-y: auto;
     border-right: 1px solid var(--ew-native-line);
     background: var(--risu-theme-darkbg);
@@ -63,7 +63,6 @@
 .world-shell .world-shell-world-picker span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .world-shell .world-shell-world-picker svg { flex: none; }
 .world-shell .world-shell-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--risu-theme-action-primary); }
-.world-shell .world-shell-setup { align-self: flex-start; margin-top: -7px; padding: 4px 12px; font-size: 11px; color: var(--risu-theme-textcolor2); }
 .world-shell .world-shell-navigation { display: flex; flex-direction: column; gap: 7px; }
 .world-shell .world-shell-navigation button { display: flex; align-items: center; gap: 13px; min-height: 46px; padding: 10px 14px; border-radius: 10px; text-align: left; color: var(--risu-theme-textcolor2); }
 .world-shell .world-shell-navigation button[aria-current="page"] { color: var(--world-accent-text); background: var(--risu-theme-selected); font-weight: 600; }
@@ -81,14 +80,14 @@
 .world-shell.world-shell-compact .world-shell-navigation button { min-height: 40px; padding-block: 7px; }
 @media (hover: hover) {
     .world-shell :is(.world-shell-icon, .world-shell-navigation button):hover { color: var(--risu-theme-textcolor); background: var(--risu-theme-selected); }
-    .world-shell :is(.world-shell-breadcrumbs button, .world-shell-setup):hover { color: var(--world-accent-text); }
+    .world-shell .world-shell-breadcrumbs button:hover { color: var(--world-accent-text); }
 }
 @media (max-width: 1050px) {
     .world-shell .world-shell-sidebar { width: 210px; padding-inline: 16px; }
     .world-shell .world-shell-brand { width: 154px; }
     .world-shell .world-shell-header { padding-inline: 20px; }
 }
-@media (max-width: 720px) {
+@media (max-width: 860px) {
     .world-shell .world-shell-sidebar { display: none; }
     .world-shell .world-shell-header { flex-wrap: wrap; gap: 8px; min-height: 68px; padding: max(12px, env(safe-area-inset-top)) 16px 12px; }
     .world-shell .world-shell-brand { width: auto; }
@@ -165,7 +164,7 @@
         grid-template-columns: minmax(0, 1fr);
         justify-items: center;
     }
-    .world-shell.world-shell-sidebar-collapsed :is(.world-shell-setup, .world-shell-note, .world-shell-nav-label, .world-shell-person > span, .world-shell-world-picker > span) { display: none; }
+    .world-shell.world-shell-sidebar-collapsed :is(.world-shell-note, .world-shell-nav-label, .world-shell-person > span, .world-shell-world-picker > span) { display: none; }
     .world-shell.world-shell-sidebar-collapsed :is(.world-shell-navigation button, .world-shell-person, .world-shell-world-picker) {
         justify-content: center;
         min-height: 44px;

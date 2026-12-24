@@ -1,17 +1,29 @@
 <script lang="ts">
     import { DBState } from 'src/ts/stores.svelte'
     import { worldUnreadConversationCount, type WorldMessageReadState, type WorldMessageConversation } from 'src/ts/social/worldMessages'
+    import { worldNavigation } from 'src/ts/social/worldNavigation.svelte'
+    import WorldInitiative from './WorldInitiative.svelte'
     import SocialAvatar from './SocialAvatar.svelte'
-    let { onOpenConversation, activeConversation, readState }: {
+    let { refreshVersion = 0, onOpenConversation, activeConversation, readState, advanced = true }: {
         onOpenConversation: (characterId: string, chatId?: string) => void
         activeConversation?: WorldMessageConversation
         readState: WorldMessageReadState
+        refreshVersion?: number
+        advanced?: boolean
     } = $props()
+    let selected = $state('')
+    let visible = $derived(worldNavigation.page === 'Messages' && !worldNavigation.conversationOpen && !worldNavigation.conversationObscured)
+    $effect(() => {
+        if (!advanced || !visible || !characters.some(card => card.chaId === selected)) selected = ''
+    })
     let search = $state('')
     let filter: 'all' | 'direct' | 'groups' = $state('all')
-    let characters = $derived(DBState.db.characters.filter(c => !c.trashTime &&
+    let characters = $derived.by(() => {
+        refreshVersion
+        return DBState.db.characters.filter(c => !c.trashTime &&
         (filter === 'all' || (filter === 'groups' ? c.type === 'group' : c.type !== 'group')) &&
-        c.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())))
+        c.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+    })
     // Parent owns arrival reconciliation even while this list is hidden.
     function open(characterId: string, chatId?: string) {
         onOpenConversation(characterId, chatId)
@@ -41,6 +53,13 @@
                         {#if unread}<span class="rounded-full bg-selected px-2 py-1 text-xs" aria-label={`${unread} unread conversations`}>{unread}</span>{/if}
                     </button>
                 </div>
+                {#if advanced && visible && character.type !== 'group' && currentChat?.id && DBState.db.socialFeed?.enabled && DBState.db.socialFeed.setup && DBState.db.socialFeed.cast.some(actor => actor.characterId === character.chaId && actor.publicProfile.trim())}
+                    {#if selected === character.chaId}
+                        <WorldInitiative characterId={character.chaId} close={() => selected = ''} />
+                    {:else}
+                        <button class="mx-4 mb-3 rounded-xl border border-borderc px-3 py-2 text-sm" disabled={!!selected} onclick={() => selected = character.chaId}>Invite a private message from {character.name}</button>
+                    {/if}
+                {/if}
             </article>
         {:else}
             <p class="py-12 text-center text-textcolor2">{search ? 'No matching conversations.' : 'Your existing conversations will appear here.'}</p>

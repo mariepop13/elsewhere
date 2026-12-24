@@ -1,13 +1,19 @@
 <script lang="ts">
     import { v4 } from 'uuid'
     import { onDestroy, tick, untrack } from 'svelte'
-    import { ArrowLeft, ArrowRight, Home, MessageCircle, Users, Settings, X, ChevronDown, Sparkles, Sun, Moon, Plus } from '@lucide/svelte'
+    import { ArrowLeft, ArrowRight, Home, MessageCircle, Settings, X, ChevronDown, Sparkles, Sun, Moon, Plus } from '@lucide/svelte'
     import { get } from 'svelte/store'
     import { FeedGenerationGate } from 'src/ts/social/feedGenerationGate.svelte'
     import type { WorldEventGenerator } from 'src/ts/social/eventStory'
     import { ownsPublication } from 'src/ts/social/postOwnership'
+    import { pullToRefresh } from 'src/ts/social/pullToRefresh'
+    import { readWorldEvents } from 'src/ts/social/worldEvents'
+    import { followUpDue, reminderTimeline, worldMinutes } from 'src/ts/social/reminderClock'
+    import { availableClock, clockLabel, syncRealTime } from 'src/ts/social/worldSimulation'
     import WorldShell from './WorldShell.svelte'
     import WorldMessages from './WorldMessages.svelte'
+    import { advanceScene } from 'src/ts/social/worldSimulation'
+    import WorldSimulation from './WorldSimulation.svelte'
     import WorldEvents from './WorldEvents.svelte'
     import WorldKnowledge from './WorldKnowledge.svelte'
     import WorldDialog from './WorldDialog.svelte'
@@ -59,6 +65,7 @@
     let copy = $derived(language.social)
     let limits = $derived.by(() => { try { return getSocialLimits(feed) } catch { return undefined } })
     let characters = $derived(DBState.db.characters.filter(character => character.type !== 'group'))
+    let clockOpen = $state(false)
     let setupOpen = $state(false)
     let setupVersion = 0
     function openSetup() { closeProfile(); cancel(); setupVersion++; setupOpen = true }
@@ -77,6 +84,18 @@
     onDestroy(() => setupVersion++)
     let composerInput = $state<HTMLTextAreaElement>()
     let page = $derived(worldNavigation.page)
+    $effect(() => {
+        if (DBState.db.socialFeed && !feed.enabled && (page === 'Feed' || page === 'Events' || page === 'Journal')) {
+            worldNavigation.page = 'Messages'
+            worldNavigation.conversationOpen = false
+        }
+    })
+
+    function toggleSocialMode() {
+        cancel()
+        feed.enabled = !feed.enabled
+        status = feed.enabled ? 'Social mode enabled.' : 'Social mode off. Your posts and journal are saved.'
+    }
     let conversationOpen = $derived(worldNavigation.conversationOpen)
     let conversation = $derived(worldNavigation.conversation)
     let conversationCard = $derived(conversation ? DBState.db.characters.find(card => card.chaId === conversation?.characterId) : undefined)
@@ -107,7 +126,7 @@
     const emptyReadState = createWorldMessageReadState()
     const readState = $derived(DBState.db.worldWorkspace?.messageReadState ?? emptyReadState)
     const unreadConversations = $derived(worldUnreadConversationCount(readState))
-    $effect(() => { worldNavigation.conversationObscured = !!profileId || setupOpen || !!nativePanel || $settingsOpen || knowledgeOpen || groupOpen })
+    $effect(() => { worldNavigation.conversationObscured = !!profileId || clockOpen || setupOpen || !!nativePanel || $settingsOpen || knowledgeOpen || groupOpen })
     function openSettings(index = -1) { if (get(doingChat)) { status = 'Finish or stop the current chat request before changing settings.'; return }; cancel(); SettingsMenuIndex.set(index); nativePanel = 'settings' }
     async function openNativeTool(kind: NativeWorldTool, characterId: string, chatId?: string) {
         if (get(doingChat)) { status = 'Finish or stop the current request before opening native editors.'; return }
@@ -142,9 +161,18 @@
     let authorChoice = $state(-1)
     let personaAuthor = $derived(socialPersonaAuthor(DBState.db.personas, DBState.db.selectedPersona, authorChoice, { name: DBState.db.username, image: DBState.db.userIcon }))
     let author = $derived(authorChoice === -1 && feed.setup ? feed.setup.you : personaAuthor)
+    const advanced = $derived(feed.preferences?.immersive === false)
+    const clock = $derived(availableClock(DBState.db))
     const deletionAuthor = $derived.by(() => {
         const matches = DBState.db.personas.filter(persona => persona.id === author.id)
         return matches.length === 1 || (!matches.length && author === feed.setup?.you) ? author : null
+    })
+    let incoming = $state('')
+    $effect(() => {
+        feed
+        author.id
+        page
+        incoming = ''
     })
     let targets = $derived(socialTargets(feed, author))
     let profile = $derived(profileOwner === DBState.db ? (profileId.startsWith('character:') ? resolveCharacterProfile(feed, DBState.db.characters, profileId.slice('character:'.length)) ?? targets.find(target => target.id === profileId) : targets.find(target => target.id === profileId)) : undefined)
@@ -152,7 +180,52 @@
     $effect(() => {
         if (profileOwner && (profileOwner !== DBState.db || profileFeedOwner !== feed || (profileChatId && (page !== 'Messages' || !conversationOpen || conversation?.chatId !== profileChatId || `character:${conversation?.characterId}` !== profileId)))) closeProfile()
     })
-    let timeline = $derived(socialTimeline(feed, recent ? 'public' : 'circle'))
+    let refreshVersion = $state(0)
+    let refreshLabel = $state('')
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined
+    const canRefresh = $derived(!worldNavigation.conversationObscured && (
+        (page === 'Messages' && !conversationOpen) ||
+        (feed.enabled && (page === 'Feed' || page === 'Events' || page === 'Journal'))
+    ))
+    let timeline = $derived.by(() => {
+        refreshVersion
+        return socialTimeline(feed, recent ? 'public' : 'circle')
+    })
+
+    function showRefresh(label: string) {
+        clearTimeout(refreshTimer)
+        refreshLabel = label
+    }
+
+    function refreshLocal() {
+        if (!canRefresh || document.querySelector('dialog[open]')) return
+        if (feed.enabled) syncRealTime(DBState.db)
+        refreshVersion++
+        const now = worldMinutes(DBState.db.worldWorkspace)
+        const due = feed.enabled ? readWorldEvents(feed, author.id).filter(entry => followUpDue(entry, now, reminderTimeline(DBState.db.worldWorkspace))).length : 0
+        const summary = [
+            page === 'Feed' ? `${timeline.length} in feed` : '',
+            unreadConversations ? `${unreadConversations} unread chats` : '',
+            due ? `${due} reminders due` : '',
+        ].filter(Boolean)
+        showRefresh(['Up to date', ...summary].join(' · '))
+        refreshTimer = setTimeout(() => showRefresh(''), 2000)
+    }
+
+    function enablePull(node: HTMLElement) {
+        $effect(() => {
+            page
+            feed
+            author.id
+            showRefresh('')
+            if (!canRefresh) return
+            const gesture = pullToRefresh(node, { show: showRefresh, refresh: refreshLocal })
+            return () => {
+                clearTimeout(refreshTimer)
+                gesture.destroy()
+            }
+        })
+    }
     let light = $derived(feed.preferences?.appearance === 'Light' || (feed.preferences?.appearance === 'System' && systemLight))
     $effect(() => {
         const authors = targets
@@ -322,6 +395,7 @@
         const post = createSocialPost(author, feed.draft)
         if (audience === 'My circle') post.visibleToActorIds = feed.cast.map(actor => actor.characterId)
         feed.posts.unshift(post)
+        advanceScene(DBState.db, 10)
         feed.draft = ''
         status = 'Your post is in the world.'
     }
@@ -393,43 +467,76 @@
         characters={characters.map(card => ({ id: card.chaId, name: card.name, image: card.image }))}
         onclose={closeSetup} onsave={saveSetup} />
     <div class="world-workspace" class:world-hidden={setupOpen}>
-        <WorldShell {page} worldName={feed.setup?.title || 'Your world'} you={author}
+        <WorldShell socialEnabled={feed.enabled} {page} timeLabel={clock ? clockLabel(clock.nowMinutes) : undefined} onTime={() => clockOpen = true} worldName={feed.setup?.title || 'Your world'} you={author}
             appearance={feed.preferences?.appearance ?? 'Dark'} compact={feed.preferences?.compact}
             activeConversation={conversationHeading} {unreadConversations} onNavigate={navigate} onSetup={openSetup}
             onTheme={appearance => { (feed.preferences ??= {}).appearance = appearance }}
             onProfile={() => openProfile(author.id)}>
-            <div class="world-page-layout">
-                <div class="world-status-slot" class:has-status={Boolean(status)}>
-                    <p role="status" class="ew-status world-status">{status}</p>
+            <WorldDialog title="World clock" bind:open={clockOpen}
+                active={feed.enabled && !setupOpen && !nativePanel && !$settingsOpen} resetKey={DBState.db}>
+                {#if clockOpen}
+                    <WorldSimulation world={DBState.db} active={false} quick />
+                {/if}
+            </WorldDialog>
+            <div class="world-page-layout" use:enablePull class:pull-enabled={canRefresh}>
+                {#if canRefresh}
+                    <button type="button" class="refresh-command" onclick={refreshLocal}>Refresh local updates</button>
+                    <div role="status" class="refresh-label" aria-atomic="true">{refreshLabel}</div>
+                {/if}
+                <div class="world-status-slot" class:has-status={Boolean(status || incoming)}>
+                    <p role="status" class="ew-status world-status">{#if incoming}<button class="ew-button" onclick={() => navigate('Messages')}>New message from {incoming}</button>{:else}{status}{/if}</p>
                 </div>
             <div class="world-page-scroll" class:world-hidden={page !== 'Feed'}><div class="ew-page">
-                {#if !feed.enabled}
-                    <div class="ew-panel ew-empty"><Users size={34} /><h2>Step into another life.</h2><p>An optional fictional social world, built around your own personas and characters. Your existing conversations stay separate.</p><p>Nothing is generated automatically. Inviting character posts or reactions uses your selected provider and can cost tokens.</p><button class="ew-button ew-primary" onclick={() => feed.enabled = true}>Enable social mode</button><button class="ew-button" onclick={openSetup}>Set up your world</button></div>
-                {:else}
+                {#if feed.enabled}
                     <div class="ew-columns"><div class="ew-feed-column">
                         <div class="ew-tabs" aria-label="Feed order"><button aria-pressed={!recent} onclick={() => recent = false}>For you</button><button aria-pressed={recent} onclick={() => recent = true}>Recent</button><small>{recent ? 'All public history' : 'Life around your current circle'}</small></div>
                         <form class="ew-composer" onsubmit={publish}><div class="ew-composer-body"><button class="ew-avatar-button" aria-label="Your profile" onclick={() => openProfile(author.id)}><SocialAvatar name={author.name} image={author.image} size={42} /></button><SocialMentionInput bind:value={feed.draft} bind:input={composerInput} {targets} label="Write a post" placeholder={`What's new in your world, ${author.name}? Try @someone`} maxlength={MAX_POST_LENGTH} rows={2} /></div><div class="ew-composer-footer"><select aria-label="Post audience" bind:value={audience}><option>Public</option><option>My circle</option></select><select aria-label="Post as" bind:value={authorChoice}><option value={-1}>{feed.setup?.you.name ?? DBState.db.username}</option>{#each DBState.db.personas as persona, index}<option value={index}>{persona.name}</option>{/each}</select><small>{feed.draft.length}/{MAX_POST_LENGTH}</small><button class="ew-button ew-primary" type="submit" disabled={!feed.draft.trim()}>Post <ArrowRight size={15} /></button></div></form>
                         {#if feed.quoteDraft}<button class="ew-button" onclick={() => quoteOpen = true}>Resume quote draft</button>{/if}
-                        <WorldEvents {feed} persona={author} story={{ world: DBState.db, generate: generateFeedEvent, identity: selectionIdentity, language: DBState.db.language, model: modelName, ready: eventReady }} active={page === 'Feed' && !setupOpen && !nativePanel} />
                         {#if !timeline.length}<div class="ew-empty"><h2>A story waiting to happen.</h2><p>Share a first moment, or invite a character to publish. Your world starts with your choices.</p><button class="ew-button" onclick={openSetup}>{feed.setup ? 'Edit world setup' : 'Set up your world'}</button></div>{/if}
                         {#each timeline as entry (entry.id)}
                             {#if entry.post}
-                                <SocialPostCard {deletionAuthor} post={entry.post} repost={entry.repost} {targets} you={author} reposted={!!feed.reposts?.some(repost => repost.postId === entry.post?.id && repost.author.id === author.id)} repostCount={feed.reposts?.filter(repost => repost.postId === entry.post?.id).length ?? 0}
+                                <SocialPostCard {advanced} {deletionAuthor} post={entry.post} repost={entry.repost} {targets} you={author} reposted={!!feed.reposts?.some(repost => repost.postId === entry.post?.id && repost.author.id === author.id)} repostCount={feed.reposts?.filter(repost => repost.postId === entry.post?.id).length ?? 0}
                                     activity={{ source: { feed, post: entry.post, personaId: author.id, language: DBState.db.language, identity: selectionIdentity, ready: feedModelReady }, generate: generateSocialResponse, gate: feedGeneration }}
                                     draft={feed.commentDrafts?.[entry.post.id] ?? { text: '' }} busy={busyPost === entry.post.id} canGenerate={!feedGeneration.busy && feedModelReady && profilesReady} eligible={eligibleSocialActors(feed, entry.post).length} maxResponse={limits?.maxResponse}
                                     onprofile={showProfile} onrepost={() => { if (entry.post) status = toggleSocialRepost(feed, entry.post.id, author) ? 'Reposted to your feed.' : 'Repost removed.' }} onquote={() => entry.post && beginQuote(entry.post.id)}
                                     oncomment={(text, parentId) => entry.post ? comment(entry.post.id, text, parentId) : false} onreact={() => entry.post && react(entry.post.id)} oncancel={() => { cancel(); status = copy.cancelled }} ondelete={() => entry.post && removePost(entry.post.id)} />
                             {:else}<article class="ew-post"><p class="ew-repost-note">{entry.repost?.author.name} reposted</p><p class="ew-muted">The original post is no longer available.</p><button class="ew-button" onclick={() => feed.reposts = feed.reposts?.filter(repost => repost.id !== entry.repost?.id)}>Remove repost</button></article>{/if}
                         {/each}
-                        <div class="ew-panel"><h2 class="ew-post-name">Invite a character post</h2><p class="ew-muted" style="font-size:12px;margin:8px 0">On your request only, using the public world and visible feed.</p><div class="ew-actions"><select aria-label="Publication author" bind:value={publisherId} onchange={cancel}><option value="">Choose a character</option>{#each feed.cast as actor (actor.characterId)}<option value={actor.characterId}>{actor.name}</option>{/each}</select>{#if busyPost === 'publication'}<button class="ew-button" onclick={() => { cancel(); status = copy.cancelled }}>Cancel</button>{:else}<button class="ew-button" disabled={feedGeneration.busy || !feedModelReady || !selectedPublisher?.publicProfile.trim()} onclick={publishCharacter}><Sparkles size={15} />Invite a post</button>{/if}</div><p class="ew-context-note">Up to {limits?.maxResponse ?? '—'} tokens. {copy.budgetCost}</p>{#if !profilesReady}<button class="ew-neighbor-link" onclick={openSetup}>Add public character profiles <ArrowRight size={15} /></button>{/if}{#if !supported}<p class="ew-context-note">{copy.unsupported}</p>{/if}</div>
-                    </div><aside class="ew-context-column" aria-label="Your world">
+                        {#if advanced}<div class="ew-panel"><h2 class="ew-post-name">Invite a character post</h2><p class="ew-muted" style="font-size:12px;margin:8px 0">On your request only, using the public world and visible feed.</p><div class="ew-actions"><select aria-label="Publication author" bind:value={publisherId} onchange={cancel}><option value="">Choose a character</option>{#each feed.cast as actor (actor.characterId)}<option value={actor.characterId}>{actor.name}</option>{/each}</select>{#if busyPost === 'publication'}<button class="ew-button" onclick={() => { cancel(); status = copy.cancelled }}>Cancel</button>{:else}<button class="ew-button" disabled={feedGeneration.busy || !feedModelReady || !selectedPublisher?.publicProfile.trim()} onclick={publishCharacter}><Sparkles size={15} />Invite a post</button>{/if}</div><p class="ew-context-note">Up to {limits?.maxResponse ?? '—'} tokens. {copy.budgetCost}</p>{#if !profilesReady}<button class="ew-neighbor-link" onclick={openSetup}>Add public character profiles <ArrowRight size={15} /></button>{/if}{#if !supported}<p class="ew-context-note">{copy.unsupported}</p>{/if}</div>
+                    {/if}</div><aside class="ew-context-column" aria-label="Your world">
                         <div class="ew-world-card"><span class="ew-eyebrow">YOUR LITTLE CORNER OF THE WORLD</span><svg viewBox="0 0 260 130" role="img" aria-label="An imaginary neighborhood"><path d="M0 112 Q65 94 130 107 T260 109 V127 H0Z" fill="currentColor" opacity=".2"/><path d="M100 113 V63 L127 43 L153 63 V113Z" fill="currentColor" opacity=".25"/><path d="M77 113 V79 H102 V113 M151 113 V76 H181 V113" fill="currentColor" opacity=".35"/><path d="M117 111 V92 H135 V111 M113 65 H122 V76 H113Z M133 65 H142 V76 H133Z M33 109 V79 M221 109 V78" fill="currentColor" opacity=".65"/><circle cx="33" cy="65" r="20" fill="currentColor" opacity=".15"/><circle cx="221" cy="61" r="22" fill="currentColor" opacity=".15"/><path d="M189 18 L192 26 L200 29 L192 32 L189 40 L186 32 L178 29 L186 26Z" fill="currentColor" opacity=".6"/></svg><h2>{feed.setup?.title || 'Your social world'}</h2><p>{feed.publicWorld ? feed.publicWorld.slice(0, 160) : 'Ordinary days make the best stories.'}</p><footer>● {feed.cast.length} {feed.cast.length === 1 ? 'neighbor' : 'neighbors'} in your circle</footer></div>
-                        <div class="ew-panel ew-neighbors"><h2>Familiar faces</h2>{#each feed.cast as actor (actor.characterId)}<button class="ew-neighbor" onclick={() => openProfile(`character:${actor.characterId}`)}><SocialAvatar name={actor.name} image={actor.image} size={36} /><span><strong>{actor.name}</strong><small>{actor.publicProfile || 'Add a public profile'}</small></span><ArrowRight size={14} /></button>{/each}{#if !feed.cast.length}<p class="ew-muted">Choose a few familiar faces to begin.</p>{/if}</div><p class="ew-context-note">A fictional world. A story that feels like you.<br />No automatic generation. Private chats stay private.</p>
+                        <div class="ew-panel ew-neighbors"><h2>Familiar faces</h2>{#each feed.cast as actor (actor.characterId)}<button class="ew-neighbor" onclick={() => openProfile(`character:${actor.characterId}`)}><SocialAvatar name={actor.name} image={actor.image} size={36} /><span><strong>{actor.name}</strong><small>{actor.publicProfile || 'Add a public profile'}</small></span><ArrowRight size={14} /></button>{/each}{#if !feed.cast.length}<p class="ew-muted">Choose a few familiar faces to begin.</p>{/if}</div><p class="ew-context-note">A fictional world. A story that feels like you.<br />Private chats stay private.</p>
                     </aside></div>
                 {/if}
             </div></div>
+            {#if page === 'Events' || page === 'Journal'}
+                <div class="world-page-scroll"><div class="ew-page">
+                    {#if feed.enabled}
+                        {#key page}
+                            <WorldEvents {advanced} section={page} onIncoming={name => incoming = name} {feed} persona={author} story={{ world: DBState.db, generate: generateFeedEvent, identity: selectionIdentity, language: DBState.db.language, model: modelName, ready: eventReady }} active={!setupOpen && !nativePanel} />
+                        {/key}
+                    {:else}
+                        <button class="ew-button" onclick={() => navigate('Feed')}>Enable social mode in World</button>
+                    {/if}
+                </div></div>
+            {:else if page === 'Profile'}
+                <div class="world-page-scroll"><div class="ew-page">
+                    <div class="ew-panel">
+                        <SocialAvatar name={author.name} image={author.image} size={60} />
+                        <h2>{author.name}</h2>
+                        <p>{feed.posts.filter(post => post.author.id === author.id).length} posts</p>
+                        <button class="ew-button" onclick={() => openProfile(author.id)}>View profile</button>
+                    </div>
+                    <div class="ew-panel ew-neighbors">
+                        <h2>Your circle</h2>
+                        {#each feed.cast as actor (actor.characterId)}
+                            <button class="ew-neighbor" onclick={() => openProfile('character:' + actor.characterId)}>{actor.name}</button>
+                        {/each}
+                    </div>
+                </div></div>
+            {/if}
             <div class="world-page-scroll" class:world-hidden={page !== 'Messages' || conversationOpen}>
-                <WorldMessages onOpenConversation={openMessage} activeConversation={conversation} {readState} />
+                <WorldMessages {refreshVersion} advanced={feed.enabled && advanced} onOpenConversation={openMessage} activeConversation={conversation} {readState} />
             </div>
             {#if conversation}
                 {#key `${conversation.characterId}:${conversation.chatId}`}
@@ -451,16 +558,33 @@
                 <div class="ew-panel"><h1>Your library</h1><p>Your native character cards, groups and personas.</p><div class="ew-actions"><button class="ew-button" disabled={$doingChat} onclick={importCharacter}>Import character cards</button><button class="ew-button" disabled={$doingChat || libraryImportBusy} onclick={() => importLibraryResource()}>Import module</button><button class="ew-button" disabled={$doingChat || libraryImportBusy} onclick={() => importLibraryResource('lorebook')}>Import lorebook</button><button class="ew-button" disabled={$doingChat} onclick={createNewCharacter}>New character</button><button class="ew-button" disabled={$doingChat} onclick={createNewGroup}>New group</button><button class="ew-button" onclick={() => openSettings(12)}>Manage personas</button></div>{#if libraryImportStatus}<p role="status">{libraryImportStatus}</p>{/if}</div>
                 {#each DBState.db.characters.filter(card => !card.trashTime) as card (card.chaId)}<div class="ew-panel"><div class="ew-neighbor"><SocialAvatar name={card.name} image={card.image} size={42}/><strong>{card.name}</strong><small>{card.type === 'group' ? 'Group' : 'Character card'}</small></div><div class="ew-actions"><button class="ew-button" onclick={() => openMessage(card.chaId)}>Messages</button><button class="ew-button" disabled={$doingChat} onclick={() => openNativeTool('character', card.chaId, card.chats[card.chatPage]?.id)}>Edit native card</button>{#if card.type !== 'group'}<button class="ew-button" onclick={() => exportChar(DBState.db.characters.findIndex(candidate => candidate.chaId === card.chaId))}>Export card</button>{/if}</div></div>{/each}
             </div></div>
-            <div class="world-page-scroll" class:world-hidden={page !== 'Settings'}><div class="ew-page">
+            <div class="world-page-scroll" class:world-hidden={page !== 'Settings'}><div class="ew-page ew-preferences">
+                <div class="ew-panel">
+                    <h2>Experience</h2>
+                    <div class="ew-actions">
+                        <button class="ew-button" onclick={() => navigate('Library')}>Library</button>
+                        <button class="ew-button" onclick={toggleSocialMode}>
+                            {feed.enabled ? 'Disable social mode' : 'Enable social mode'}
+                        </button>
+                    </div>
+                    {#if feed.enabled}
+                    <div class="ew-immersion">
+                        <label class="ew-switch"><input type="checkbox" checked={!advanced}
+                        onchange={event => { (feed.preferences ??= {}).immersive = event.currentTarget.checked }} />Immersive mode</label>
+                        <p>Characters can message you after a confirmed event. Turn off immersion for manual story and relationship tools.</p>
+                    </div>
+                    {/if}
+                </div>
+                {#if feed.enabled}<WorldSimulation world={DBState.db} active={true} />{/if}
 
-                    <div class="ew-settings"><div class="ew-panel"><h2>Your world</h2><p>Your conversations, characters and tools in one place. World setup uses your existing personas and character cards.</p><button class="ew-button" onclick={openSetup}>{feed.setup ? 'Edit world setup' : 'Set up a world'}</button></div><div class="ew-panel"><h2>All settings</h2><p>Open the full settings list, or manage local backups in Account &amp; Files.</p><div class="ew-actions"><button class="ew-button" onclick={() => openSettings()}>Open all settings</button><button class="ew-button" onclick={() => openSettings(0)}>Backups &amp; files</button></div></div><div class="ew-panel"><h2>Appearance</h2><label>Theme<select value={feed.preferences?.appearance ?? 'Dark'} onchange={event => { (feed.preferences ??= {}).appearance = event.currentTarget.value as 'Dark' | 'Light' | 'System' }}><option>Dark</option><option>Light</option><option>System</option></select></label><label class="ew-switch"><input type="checkbox" checked={!!feed.preferences?.compact} onchange={event => { (feed.preferences ??= {}).compact = event.currentTarget.checked }} />Compact feed</label></div>
-                    <div class="ew-panel"><h2>Generation, at your pace</h2><p>{copy.cost} {copy.automaticLanguage}</p><p>{copy.model}: {modelName}</p><button class="ew-button" onclick={openModelSettings}>Model settings</button><h3>Maximum context size</h3><TokenBudgetControl bind:value={() => feed.maxContext ?? SOCIAL_CONTEXT_MIN, value => { cancel(); feed.maxContext = value }} minimum={SOCIAL_CONTEXT_MIN} maximum={SOCIAL_CONTEXT_MAX} label="Maximum context size" tokensText="tokens" unknownText="" invalidText="Enter a whole number within these limits." fixedText="" disabledText="Disabled" /><h3>Maximum response size</h3><TokenBudgetControl bind:value={() => feed.maxResponse ?? SOCIAL_RESPONSE_MIN, value => { cancel(); feed.maxResponse = value }} minimum={SOCIAL_RESPONSE_MIN} maximum={SOCIAL_RESPONSE_MAX} label="Maximum response size" tokensText="tokens" unknownText="" invalidText="Enter a whole number within these limits." fixedText="" disabledText="Disabled" /><p>{copy.contextEstimate} {copy.reasoningBudget}</p>{#if !limits}<p role="status">{copy.invalidLimits}</p>{/if}<p>Reactions: Manual. Every invitation is an explicit request.</p></div>
-                    <div class="ew-panel"><h2>Public and private</h2><p>{copy.privacy}</p><p>{copy.providerStorage}</p><button class="ew-button" onclick={alertRequestLogs}>{copy.requestLogs}</button><p>{copy.draftKept}</p><button class="ew-button" onclick={() => { cancel(); feed.enabled = false }}>Disable social mode</button></div></div>
+                    <div class="ew-settings">{#if feed.enabled}<div class="ew-panel"><h2>Your world</h2><p>Your conversations, characters and tools in one place. World setup uses your existing personas and character cards.</p><button class="ew-button" onclick={openSetup}>{feed.setup ? 'Edit world setup' : 'Set up a world'}</button></div>{/if}<div class="ew-panel"><h2>All settings</h2><p>Open the full settings list, or manage local backups in Account &amp; Files.</p><div class="ew-actions"><button class="ew-button" onclick={() => openSettings()}>Open all settings</button><button class="ew-button" onclick={() => openSettings(0)}>Backups &amp; files</button></div></div><div class="ew-panel"><h2>Appearance</h2><label>Theme<select value={feed.preferences?.appearance ?? 'Dark'} onchange={event => { (feed.preferences ??= {}).appearance = event.currentTarget.value as 'Dark' | 'Light' | 'System' }}><option>Dark</option><option>Light</option><option>System</option></select></label><label class="ew-switch"><input type="checkbox" checked={!!feed.preferences?.compact} onchange={event => { (feed.preferences ??= {}).compact = event.currentTarget.checked }} />Compact feed</label></div>
+                    <div class="ew-panel"><h2>Generation, at your pace</h2><p>{copy.cost} {copy.automaticLanguage}</p><p>{copy.model}: {modelName}</p><button class="ew-button" onclick={openModelSettings}>Model settings</button><h3>Maximum context size</h3><TokenBudgetControl bind:value={() => feed.maxContext ?? SOCIAL_CONTEXT_MIN, value => { cancel(); feed.maxContext = value }} minimum={SOCIAL_CONTEXT_MIN} maximum={SOCIAL_CONTEXT_MAX} label="Maximum context size" tokensText="tokens" unknownText="" invalidText="Enter a whole number within these limits." fixedText="" disabledText="Disabled" /><h3>Maximum response size</h3><TokenBudgetControl bind:value={() => feed.maxResponse ?? SOCIAL_RESPONSE_MIN, value => { cancel(); feed.maxResponse = value }} minimum={SOCIAL_RESPONSE_MIN} maximum={SOCIAL_RESPONSE_MAX} label="Maximum response size" tokensText="tokens" unknownText="" invalidText="Enter a whole number within these limits." fixedText="" disabledText="Disabled" /><p>{copy.contextEstimate} {copy.reasoningBudget}</p>{#if !limits}<p role="status">{copy.invalidLimits}</p>{/if}<p>You review event consequences before saving.</p></div>
+                    <div class="ew-panel"><h2>Public and private</h2><p>{copy.privacy}</p><p>{copy.providerStorage}</p><button class="ew-button" onclick={alertRequestLogs}>{copy.requestLogs}</button><p>{copy.draftKept}</p></div></div>
             </div></div>
             </div>
             {#if nativePanel || $settingsOpen}<div class="world-native-panel" role="dialog" aria-modal={nativePanel === 'character' && !$settingsOpen} aria-label="Native Elsewhere tools"><header><button class="ew-button" onclick={closeNativePanel}>Back to your world</button>{#if nativePanel === 'settings' || $settingsOpen}<button class="ew-button" onclick={() => SettingsMenuIndex.set(-1)}>All settings</button>{/if}</header><div class="world-native-panel-body">{#if nativePanel === 'settings' || $settingsOpen}<NativeSettings/>{:else if DBState.db.characters[$selectedCharID] && !DBState.db.characters[$selectedCharID].trashTime}<CharConfig/>{/if}</div></div>{/if}
         </WorldShell>
-        <SocialProfileDialog target={profile} {feed} personaId={profilePersona?.id} onclose={closeProfile} onmessage={openMessage} onpost={sourcePost} />
+        <SocialProfileDialog advanced={feed.enabled && advanced} target={profile} {feed} personaId={profilePersona?.id} onclose={closeProfile} onmessage={openMessage} onpost={sourcePost} />
         <dialog class="ew-profile-dialog" aria-labelledby="social-quote-heading" bind:this={quoteDialog} oncancel={() => quoteOpen = false} onclose={() => quoteOpen = false} onkeydown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); quoteOpen = false } }}><div class="ew-profile-content"><div class="ew-actions"><h2 id="social-quote-heading" class="ew-grow">Quote a moment.</h2><button class="ew-icon" aria-label="Close quote composer" onclick={() => quoteOpen = false}><X size={20} /></button></div>{#if feed.quoteDraft}<form onsubmit={publishQuote}><p role="status" class="ew-status">{status}</p><p class="ew-context-note">Closing keeps your draft. Restricted posts keep their original audience.</p><SocialMentionInput bind:value={feed.quoteDraft.text} {targets} label="Write a quote post" placeholder="Add your own words…" maxlength={MAX_POST_LENGTH} /><div class="ew-quote-card"><p>{feed.posts.find(post => post.id === feed.quoteDraft?.postId)?.text ?? 'Original post unavailable'}</p></div><button class="ew-button ew-primary" type="submit" disabled={!feed.quoteDraft.text.trim()}>Post quote <ArrowRight size={15} /></button></form>{/if}</div></dialog>
     </div>
 </section>
@@ -472,4 +596,26 @@
     .world-status-slot { flex: 0 0 auto; min-width: 0; }
     .world-status-slot.has-status { padding: .5rem clamp(1rem, 6vw, 3rem); border-bottom: 1px solid var(--world-line); }
     .world-status { margin: 0; overflow-wrap: anywhere; }
+    .pull-enabled { position: relative; }
+    .pull-enabled > .world-page-scroll { overscroll-behavior-y: contain; }
+    .refresh-label, .refresh-command {
+        position: absolute;
+        z-index: 12;
+        top: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: max-content;
+        max-width: 94%;
+        text-align: center;
+        background: var(--world-panel);
+        color: var(--world-text);
+        border: 1px solid var(--ew-control-line);
+        box-shadow: 0 4px 14px #0003;
+        border-radius: 18px;
+        padding: 8px 16px;
+        font-size: 13px;
+    }
+    .refresh-label { pointer-events: none; }
+    .refresh-label:empty, .refresh-command:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; padding: 0; }
+    .refresh-command:focus { top: 60px; min-height: 44px; }
 </style>
