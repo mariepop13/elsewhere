@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushSync, mount, unmount } from 'svelte'
 import Fixture from './WorldEventsFixture.svelte'
+vi.mock('src/ts/stores.svelte', () => ({ DBState: {} }))
 
 let view: ReturnType<typeof mount>
 afterEach(async () => {

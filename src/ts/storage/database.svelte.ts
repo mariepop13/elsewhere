@@ -1907,6 +1907,7 @@ export interface Message{
     saying?: string
     chatId?:string
     time?: number
+    worldMinutes?: number
     generationInfo?: MessageGenerationInfo
     promptInfo?: MessagePresetInfo
     name?:string

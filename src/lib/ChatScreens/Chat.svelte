@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { clockLabel } from 'src/ts/social/worldSimulation'
     import { ArrowLeft, ArrowLeftRightIcon, ArrowRight, ChevronRight, BookmarkIcon, BotIcon, CopyIcon, PowerOff, GitBranch, HamburgerIcon, LanguagesIcon, MenuIcon, PencilIcon, RefreshCcwIcon, SplitIcon, TrashIcon, UserIcon, Volume2Icon, Scissors } from "@lucide/svelte"
     import { aiLawApplies, changeChatTo, foldChatToMessage, getFileSrc, createChatCopyName } from "src/ts/globalApi.svelte"
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme"
@@ -43,6 +44,9 @@
     let bodyRoot:HTMLElement|null = $state(null)
     interface Props {
         presentation?: 'native' | 'world';
+        worldContinuation?: boolean;
+        worldTimestamp?: number;
+        worldMinutes?: number;
         onCharacterProfile?: () => void;
         message?: string;
         name?: string;
@@ -70,6 +74,9 @@
 
     let {
         presentation = 'native',
+        worldContinuation = false,
+        worldTimestamp,
+        worldMinutes,
         onCharacterProfile,
         message = $bindable(''),
         name = '',
@@ -101,6 +108,38 @@
     let translationViewControlsDisabled = $derived(editMode || editTranslationMode || loadingTranslationEdit)
     let originalEditControlDisabled = $derived(editTranslationMode || loadingTranslationEdit)
     let translationEditControlDisabled = $derived(editMode || loadingTranslationEdit)
+
+    export function updateWorldPresentation(continuation: boolean, timestamp?: number, minutes?: number) {
+        worldContinuation = continuation
+        worldTimestamp = timestamp
+        worldMinutes = minutes
+    }
+
+    const worldTimeId = $props.id()
+    let worldTimeVisible = $state(false)
+    let worldTime = $derived.by(() => {
+        if (typeof worldTimestamp !== 'number') return undefined
+        const date = new Date(worldTimestamp)
+        if (!Number.isFinite(date.getTime())) return undefined
+        return date
+    })
+    let gameTime = $derived(
+        typeof worldMinutes === 'number' && Number.isSafeInteger(worldMinutes) && worldMinutes >= 0
+            ? clockLabel(worldMinutes) : undefined
+    )
+    let worldTimeAvailable = $derived(!!(gameTime || worldTime) && !editMode && !editTranslationMode)
+
+    function toggleTimeFromBubble(event: MouseEvent) {
+        if (!worldTimeAvailable || event.defaultPrevented) return
+        const target = event.target
+        if (!(target instanceof Element) || target.closest(
+            'a, button, input, textarea, select, summary, label, audio, video, [contenteditable], [role="button"], [role="link"], [risu-trigger], [risu-btn]'
+        )) return
+        const selection = window.getSelection()
+        if (selection && !selection.isCollapsed && event.currentTarget instanceof Node &&
+            selection.containsNode(event.currentTarget, true)) return
+        worldTimeVisible = !worldTimeVisible
+    }
 
     export function updateStreamingDisplay(state: {
         isOptimizedStreamingMessage: boolean
@@ -1199,11 +1238,17 @@
 {/snippet}
 
 
+{#snippet worldMessageMore()}
+    <button type="button" class="world-message-more" aria-label={`Message actions for ${name || 'message'}`} aria-haspopup="dialog" aria-expanded={worldActionsOpen} onclick={() => worldActionsOpen = true}>⋯</button>
+{/snippet}
+
 {#if disabled === true}
 <div class="w-full border-t-2 border-dashed border-focus"></div>
 {/if}
 <div class="flex max-w-full justify-center risu-chat"
      class:world-chat-message={presentation === 'world'}
+     class:world-message-continuation={presentation === 'world' && worldContinuation}
+     class:world-message-indent={presentation === 'world' && worldContinuation && !$HideIconStore}
      data-world-role={presentation === 'world' ? role : undefined}
      data-chat-index={idx}
      data-chat-id={DBState.db.characters?.[selIdState.selId]?.chats?.[DBState.db.characters?.[selIdState.selId]?.chatPage]?.message?.[idx]?.chatId ?? ''}
@@ -1211,25 +1256,64 @@
      onclickcapture={handleButtonTriggerWithin}>
     {#if presentation === 'world'}
         {@const normalBody = !isComment && !blankMessage && (role === 'char' || role === 'user')}
-        {#if normalBody && !$HideIconStore}
+        {#if normalBody && !worldContinuation && !$HideIconStore}
             <div class="world-message-avatar">{@render senderIcon({rounded: true, styleFix: 'width:32px;height:32px;min-width:32px;'})}</div>
         {/if}
         <div class="world-message-content">
-            <div class="world-message-meta">
-                {#if normalBody && role === 'char' && onCharacterProfile}
-                    <button type="button" class="world-message-profile" aria-label={`View profile for ${name}`} onclick={onCharacterProfile}>
-                        <strong>{name}</strong><ChevronRight size={14} aria-hidden="true" />
-                    </button>
-                {:else if !blankMessage}
-                    <strong>{name}</strong>
+            {#if !worldContinuation}
+                <div class="world-message-meta">
+                    {#if normalBody && role === 'char' && onCharacterProfile}
+                        <button type="button" class="world-message-profile" aria-label={`View profile for ${name}`} onclick={onCharacterProfile}>
+                            <strong>{name}</strong><ChevronRight size={14} aria-hidden="true" />
+                        </button>
+                    {:else if !blankMessage}
+                        <strong>{name}</strong>
+                    {/if}
+                    {@render genInfo()}
+                    {#if !normalBody}{@render worldMessageMore()}{/if}
+                </div>
+            {/if}
+            {#if normalBody}
+                {#if gameTime}
+                    <span id={worldTimeId} class="world-message-time" hidden={!worldTimeAvailable || !worldTimeVisible}>
+                        {gameTime}
+                    </span>
+                {:else if worldTime}
+                    <time id={worldTimeId} class="world-message-time" datetime={worldTime.toISOString()} hidden={!worldTimeAvailable || !worldTimeVisible}>
+                        Real time · {worldTime.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})}
+                    </time>
                 {/if}
-                {@render genInfo()}
-                <button type="button" class="world-message-more" aria-label={`Message actions for ${name || 'message'}`} aria-haspopup="dialog" aria-expanded={worldActionsOpen} onclick={() => worldActionsOpen = true}>⋯</button>
-            </div>
-            <div class:world-message-bubble={normalBody}>{@render textBox()}</div>
+                <div class="world-message-line">
+                    <!-- The bubble delegates pointer clicks. The separate button provides keyboard access while keeping message links and text independently accessible. -->
+                    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                    <div class="world-message-bubble" class:world-message-time-available={worldTimeAvailable} onclick={toggleTimeFromBubble}>
+                        {#if worldTimeAvailable}
+                            <!-- Catch activation before the document hotkeys while preserving the native button click. -->
+                            <button type="button" class="sr-only world-message-time-toggle" aria-controls={worldTimeId}
+                                aria-expanded={worldTimeVisible}
+                                onkeydowncapture={event => {
+                                    if (event.key === ' ' || event.key === 'Enter') event.stopPropagation()
+                                }}
+                                onclick={() => worldTimeVisible = !worldTimeVisible}>
+                                {worldTimeVisible ? 'Hide message time' : 'Show message time'}
+                            </button>
+                        {/if}
+                        {@render textBox()}
+                    </div>
+                    {@render worldMessageMore()}
+                </div>
+            {:else}
+                <div>{@render textBox()}</div>
+            {/if}
             <div class="world-message-actions">
                 <WorldDialog bind:this={worldActionDialog} bind:open={worldActionsOpen} title="Message actions" active={worldNavigation.page === 'Messages' && worldNavigation.conversationOpen && !worldNavigation.conversationObscured} resetKey={getCurrentChat()} closeOnAction>
                     <div class="world-message-menu">
+                        {#if normalBody && worldTime}
+                            <p class="px-2 text-sm">
+                                Real time · <time datetime={worldTime.toISOString()}>{worldTime.toLocaleString()}</time>
+                            </p>
+                        {/if}
+                        {#if worldContinuation}{@render genInfo()}{/if}
                         {#if isComment}<button type="button" onclick={async e => await rm(e, true)}><TrashIcon size={20}/> {language.remove}</button>
                         {:else}
                             {@render translationButton(true)}
