@@ -3,6 +3,9 @@
     import { onDestroy, tick, untrack } from 'svelte'
     import { ArrowLeft, ArrowRight, Home, MessageCircle, Users, Settings, X, ChevronDown, Sparkles, Sun, Moon, Plus } from '@lucide/svelte'
     import { get } from 'svelte/store'
+    import { FeedGenerationGate } from 'src/ts/social/feedGenerationGate.svelte'
+    import type { WorldEventGenerator } from 'src/ts/social/eventStory'
+    import { ownsPublication } from 'src/ts/social/postOwnership'
     import WorldShell from './WorldShell.svelte'
     import WorldMessages from './WorldMessages.svelte'
     import WorldEvents from './WorldEvents.svelte'
@@ -139,6 +142,10 @@
     let authorChoice = $state(-1)
     let personaAuthor = $derived(socialPersonaAuthor(DBState.db.personas, DBState.db.selectedPersona, authorChoice, { name: DBState.db.username, image: DBState.db.userIcon }))
     let author = $derived(authorChoice === -1 && feed.setup ? feed.setup.you : personaAuthor)
+    const deletionAuthor = $derived.by(() => {
+        const matches = DBState.db.personas.filter(persona => persona.id === author.id)
+        return matches.length === 1 || (!matches.length && author === feed.setup?.you) ? author : null
+    })
     let targets = $derived(socialTargets(feed, author))
     let profile = $derived(profileOwner === DBState.db ? (profileId.startsWith('character:') ? resolveCharacterProfile(feed, DBState.db.characters, profileId.slice('character:'.length)) ?? targets.find(target => target.id === profileId) : targets.find(target => target.id === profileId)) : undefined)
     let profilePersona = $derived(resolveProfilePersona(DBState.db, profile?.characterId, profileChatId))
@@ -241,6 +248,8 @@
         try { cancel(); addSocialComment(post, author, text, parentId); status = 'Comment added.'; return true } catch { status = ''; return false }
     }
     function removePost(id: string) {
+        const matches = feed.posts.filter(post => post.id === id)
+        if (matches.length !== 1 || !ownsPublication(matches[0], deletionAuthor)) return
         cancel(); feed.posts = feed.posts.filter(post => post.id !== id)
         if (feed.commentDrafts) delete feed.commentDrafts[id]
         status = 'Post deleted.'
@@ -250,6 +259,7 @@
     let busyPost = $state('')
     let status = $state('')
     const generation = new SocialGeneration()
+    const feedGeneration = new FeedGenerationGate()
     let generationVersion = 0
     let supported = $derived(socialModelSupported())
     let modelName = $derived(DBState.db.aiModel === 'openrouter' ? DBState.db.openrouterRequestModel || getModelInfo(DBState.db.aiModel).name : DBState.db.aiModel === 'reverse_proxy' ? DBState.db.customProxyRequestModel || getModelInfo(DBState.db.aiModel).name : getModelInfo(DBState.db.aiModel).name)
@@ -277,7 +287,27 @@
     let selectionIdentity = $derived(socialModelIdentity())
     let profilesReady = $derived(feed.cast.length > 0 && feed.cast.every(actor => actor.publicProfile.trim()))
 
+    const eventModelReady = $derived(feed.enabled && supported && !!limits &&
+        !$doingChat && !$settingsOpen && !setupOpen && !nativePanel)
+
+    const feedModelReady = $derived(page === 'Feed' && eventModelReady)
+    // Keep the story prop stable while the event owns the generation slot.
+    const eventReady = $derived(eventModelReady && !feedGeneration.blockedFor('event'))
+    const generateFeedEvent: WorldEventGenerator = async (messages, signal, budgets) => {
+        const lease = eventModelReady && !signal.aborted && feedGeneration.acquire('event')
+        if (!lease) throw new Error('Feed generation unavailable')
+        try {
+            const requestSignal = AbortSignal.any([signal, lease.signal])
+            const result = await generateWorldEvent(messages, requestSignal, budgets)
+            requestSignal.throwIfAborted()
+            return result
+        } finally {
+            lease.release()
+        }
+    }
+
     function cancel() {
+        feedGeneration.cancel()
         generationVersion++
         generation.cancel()
         busyPost = ''
@@ -297,8 +327,11 @@
     }
 
     async function react(postId: string) {
-        if (busyPost || !profilesReady || !supported || !limits) return
+        if (!feedModelReady || !profilesReady) return
+        const lease = feedGeneration.acquire('legacy')
+        if (!lease) return
         const current = feed
+        const personaId = author.id
         const modelSelection = selectionIdentity
         const interfaceLanguage = DBState.db.language
         const version = ++generationVersion
@@ -306,7 +339,8 @@
         status = ''
         try {
             const result = await generation.generate(current, postId, generateSocialResponse,
-                () => DBState.db.socialFeed === current && selectionIdentity === modelSelection && DBState.db.language === interfaceLanguage, undefined, interfaceLanguage)
+                () => !lease.signal.aborted && feedModelReady && author.id === personaId &&
+                    DBState.db.socialFeed === current && selectionIdentity === modelSelection && DBState.db.language === interfaceLanguage, undefined, interfaceLanguage)
             if (version === generationVersion) status = result === 'cancelled' ? copy.cancelled : result === 'saved' ? copy.done : ''
         } catch (error) {
             if (version === generationVersion) {
@@ -316,13 +350,17 @@
                 } else status = copy.failed
             }
         } finally {
+            lease.release()
             if (version === generationVersion) busyPost = ''
         }
     }
 
     async function publishCharacter() {
-        if (busyPost || !selectedPublisher?.publicProfile.trim() || !supported || !limits) return
+        if (!feedModelReady || !selectedPublisher?.publicProfile.trim()) return
+        const lease = feedGeneration.acquire('legacy')
+        if (!lease) return
         const current = feed
+        const personaId = author.id
         const modelSelection = selectionIdentity
         const interfaceLanguage = DBState.db.language
         const actorId = publisherId
@@ -331,7 +369,8 @@
         status = ''
         try {
             const result = await generation.publish(current, actorId, generateSocialPublication,
-                () => DBState.db.socialFeed === current && selectionIdentity === modelSelection && publisherId === actorId && DBState.db.language === interfaceLanguage, undefined, interfaceLanguage)
+                () => !lease.signal.aborted && feedModelReady && author.id === personaId &&
+                    DBState.db.socialFeed === current && selectionIdentity === modelSelection && publisherId === actorId && DBState.db.language === interfaceLanguage, undefined, interfaceLanguage)
             if (version === generationVersion) status = result === 'saved' ? copy.postPublished : result === 'cancelled' ? copy.cancelled : ''
         } catch (error) {
             if (version === generationVersion) {
@@ -341,6 +380,7 @@
                 } else status = copy.failed
             }
         } finally {
+            lease.release()
             if (version === generationVersion) busyPost = ''
         }
     }
@@ -370,17 +410,18 @@
                         <div class="ew-tabs" aria-label="Feed order"><button aria-pressed={!recent} onclick={() => recent = false}>For you</button><button aria-pressed={recent} onclick={() => recent = true}>Recent</button><small>{recent ? 'All public history' : 'Life around your current circle'}</small></div>
                         <form class="ew-composer" onsubmit={publish}><div class="ew-composer-body"><button class="ew-avatar-button" aria-label="Your profile" onclick={() => openProfile(author.id)}><SocialAvatar name={author.name} image={author.image} size={42} /></button><SocialMentionInput bind:value={feed.draft} bind:input={composerInput} {targets} label="Write a post" placeholder={`What's new in your world, ${author.name}? Try @someone`} maxlength={MAX_POST_LENGTH} rows={2} /></div><div class="ew-composer-footer"><select aria-label="Post audience" bind:value={audience}><option>Public</option><option>My circle</option></select><select aria-label="Post as" bind:value={authorChoice}><option value={-1}>{feed.setup?.you.name ?? DBState.db.username}</option>{#each DBState.db.personas as persona, index}<option value={index}>{persona.name}</option>{/each}</select><small>{feed.draft.length}/{MAX_POST_LENGTH}</small><button class="ew-button ew-primary" type="submit" disabled={!feed.draft.trim()}>Post <ArrowRight size={15} /></button></div></form>
                         {#if feed.quoteDraft}<button class="ew-button" onclick={() => quoteOpen = true}>Resume quote draft</button>{/if}
-                        <WorldEvents {feed} persona={author} story={{ world: DBState.db, generate: generateWorldEvent, identity: selectionIdentity, language: DBState.db.language, model: modelName, ready: supported && !!limits && !busyPost && !$doingChat }} active={page === 'Feed' && !setupOpen && !nativePanel} />
+                        <WorldEvents {feed} persona={author} story={{ world: DBState.db, generate: generateFeedEvent, identity: selectionIdentity, language: DBState.db.language, model: modelName, ready: eventReady }} active={page === 'Feed' && !setupOpen && !nativePanel} />
                         {#if !timeline.length}<div class="ew-empty"><h2>A story waiting to happen.</h2><p>Share a first moment, or invite a character to publish. Your world starts with your choices.</p><button class="ew-button" onclick={openSetup}>{feed.setup ? 'Edit world setup' : 'Set up your world'}</button></div>{/if}
                         {#each timeline as entry (entry.id)}
                             {#if entry.post}
-                                <SocialPostCard post={entry.post} repost={entry.repost} {targets} you={author} reposted={!!feed.reposts?.some(repost => repost.postId === entry.post?.id && repost.author.id === author.id)} repostCount={feed.reposts?.filter(repost => repost.postId === entry.post?.id).length ?? 0}
-                                    draft={feed.commentDrafts?.[entry.post.id] ?? { text: '' }} busy={busyPost === entry.post.id} canGenerate={!busyPost && profilesReady && supported && !!limits} eligible={eligibleSocialActors(feed, entry.post).length} maxResponse={limits?.maxResponse}
+                                <SocialPostCard {deletionAuthor} post={entry.post} repost={entry.repost} {targets} you={author} reposted={!!feed.reposts?.some(repost => repost.postId === entry.post?.id && repost.author.id === author.id)} repostCount={feed.reposts?.filter(repost => repost.postId === entry.post?.id).length ?? 0}
+                                    activity={{ source: { feed, post: entry.post, personaId: author.id, language: DBState.db.language, identity: selectionIdentity, ready: feedModelReady }, generate: generateSocialResponse, gate: feedGeneration }}
+                                    draft={feed.commentDrafts?.[entry.post.id] ?? { text: '' }} busy={busyPost === entry.post.id} canGenerate={!feedGeneration.busy && feedModelReady && profilesReady} eligible={eligibleSocialActors(feed, entry.post).length} maxResponse={limits?.maxResponse}
                                     onprofile={showProfile} onrepost={() => { if (entry.post) status = toggleSocialRepost(feed, entry.post.id, author) ? 'Reposted to your feed.' : 'Repost removed.' }} onquote={() => entry.post && beginQuote(entry.post.id)}
                                     oncomment={(text, parentId) => entry.post ? comment(entry.post.id, text, parentId) : false} onreact={() => entry.post && react(entry.post.id)} oncancel={() => { cancel(); status = copy.cancelled }} ondelete={() => entry.post && removePost(entry.post.id)} />
                             {:else}<article class="ew-post"><p class="ew-repost-note">{entry.repost?.author.name} reposted</p><p class="ew-muted">The original post is no longer available.</p><button class="ew-button" onclick={() => feed.reposts = feed.reposts?.filter(repost => repost.id !== entry.repost?.id)}>Remove repost</button></article>{/if}
                         {/each}
-                        <div class="ew-panel"><h2 class="ew-post-name">Invite a character post</h2><p class="ew-muted" style="font-size:12px;margin:8px 0">On your request only, using the public world and visible feed.</p><div class="ew-actions"><select aria-label="Publication author" bind:value={publisherId} onchange={cancel}><option value="">Choose a character</option>{#each feed.cast as actor (actor.characterId)}<option value={actor.characterId}>{actor.name}</option>{/each}</select>{#if busyPost === 'publication'}<button class="ew-button" onclick={() => { cancel(); status = copy.cancelled }}>Cancel</button>{:else}<button class="ew-button" disabled={!!busyPost || !selectedPublisher?.publicProfile.trim() || !supported || !limits} onclick={publishCharacter}><Sparkles size={15} />Invite a post</button>{/if}</div><p class="ew-context-note">Up to {limits?.maxResponse ?? '—'} tokens. {copy.budgetCost}</p>{#if !profilesReady}<button class="ew-neighbor-link" onclick={openSetup}>Add public character profiles <ArrowRight size={15} /></button>{/if}{#if !supported}<p class="ew-context-note">{copy.unsupported}</p>{/if}</div>
+                        <div class="ew-panel"><h2 class="ew-post-name">Invite a character post</h2><p class="ew-muted" style="font-size:12px;margin:8px 0">On your request only, using the public world and visible feed.</p><div class="ew-actions"><select aria-label="Publication author" bind:value={publisherId} onchange={cancel}><option value="">Choose a character</option>{#each feed.cast as actor (actor.characterId)}<option value={actor.characterId}>{actor.name}</option>{/each}</select>{#if busyPost === 'publication'}<button class="ew-button" onclick={() => { cancel(); status = copy.cancelled }}>Cancel</button>{:else}<button class="ew-button" disabled={feedGeneration.busy || !feedModelReady || !selectedPublisher?.publicProfile.trim()} onclick={publishCharacter}><Sparkles size={15} />Invite a post</button>{/if}</div><p class="ew-context-note">Up to {limits?.maxResponse ?? '—'} tokens. {copy.budgetCost}</p>{#if !profilesReady}<button class="ew-neighbor-link" onclick={openSetup}>Add public character profiles <ArrowRight size={15} /></button>{/if}{#if !supported}<p class="ew-context-note">{copy.unsupported}</p>{/if}</div>
                     </div><aside class="ew-context-column" aria-label="Your world">
                         <div class="ew-world-card"><span class="ew-eyebrow">YOUR LITTLE CORNER OF THE WORLD</span><svg viewBox="0 0 260 130" role="img" aria-label="An imaginary neighborhood"><path d="M0 112 Q65 94 130 107 T260 109 V127 H0Z" fill="currentColor" opacity=".2"/><path d="M100 113 V63 L127 43 L153 63 V113Z" fill="currentColor" opacity=".25"/><path d="M77 113 V79 H102 V113 M151 113 V76 H181 V113" fill="currentColor" opacity=".35"/><path d="M117 111 V92 H135 V111 M113 65 H122 V76 H113Z M133 65 H142 V76 H133Z M33 109 V79 M221 109 V78" fill="currentColor" opacity=".65"/><circle cx="33" cy="65" r="20" fill="currentColor" opacity=".15"/><circle cx="221" cy="61" r="22" fill="currentColor" opacity=".15"/><path d="M189 18 L192 26 L200 29 L192 32 L189 40 L186 32 L178 29 L186 26Z" fill="currentColor" opacity=".6"/></svg><h2>{feed.setup?.title || 'Your social world'}</h2><p>{feed.publicWorld ? feed.publicWorld.slice(0, 160) : 'Ordinary days make the best stories.'}</p><footer>● {feed.cast.length} {feed.cast.length === 1 ? 'neighbor' : 'neighbors'} in your circle</footer></div>
                         <div class="ew-panel ew-neighbors"><h2>Familiar faces</h2>{#each feed.cast as actor (actor.characterId)}<button class="ew-neighbor" onclick={() => openProfile(`character:${actor.characterId}`)}><SocialAvatar name={actor.name} image={actor.image} size={36} /><span><strong>{actor.name}</strong><small>{actor.publicProfile || 'Add a public profile'}</small></span><ArrowRight size={14} /></button>{/each}{#if !feed.cast.length}<p class="ew-muted">Choose a few familiar faces to begin.</p>{/if}</div><p class="ew-context-note">A fictional world. A story that feels like you.<br />No automatic generation. Private chats stay private.</p>

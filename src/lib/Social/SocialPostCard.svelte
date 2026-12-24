@@ -1,19 +1,35 @@
 <script lang="ts">
     import { tick } from 'svelte'
     import { Heart, MessageCircle, Repeat2, MoreHorizontal, ArrowUpRight, Sparkles, X, Reply } from '@lucide/svelte'
-    import type { SocialAuthor, SocialPost } from 'src/ts/social/socialFeed'
+    import type { FeedGenerationGate } from 'src/ts/social/feedGenerationGate.svelte'
+    import { isLegacyPublication, ownsPublication } from 'src/ts/social/postOwnership'
+    import type { SocialAuthor, SocialGenerator, SocialPost } from 'src/ts/social/socialFeed'
     import { type SocialRepost, type SocialTarget, type SocialCommentDraft, MAX_SOCIAL_COMMENT_LENGTH } from 'src/ts/social/socialInteractions'
+    import type { ActivitySource } from 'src/ts/social/worldSocialActivity'
     import SocialAvatar from './SocialAvatar.svelte'
     import SocialText from './SocialText.svelte'
     import SocialMentionInput from './SocialMentionInput.svelte'
-    let { post, repost, targets, you, reposted, repostCount, draft, busy, canGenerate, eligible, maxResponse, onprofile, onrepost, onquote, oncomment, onreact, oncancel, ondelete }: {
+    import WorldSocialActivity from './WorldSocialActivity.svelte'
+    let { activity, advanced = true, post, repost, targets, you, deletionAuthor, reposted, repostCount, draft, busy, canGenerate, eligible, maxResponse, onprofile, onrepost, onquote, oncomment, onreact, oncancel, ondelete }: {
+        activity?: { source: ActivitySource; generate: SocialGenerator; gate: FeedGenerationGate }
+        advanced?: boolean
+        deletionAuthor?: SocialAuthor | null
         post: SocialPost; repost?: SocialRepost; targets: SocialTarget[]; you: SocialAuthor; reposted: boolean; repostCount: number; draft: SocialCommentDraft;
         busy: boolean; canGenerate: boolean; eligible: number; maxResponse?: number;
         onprofile: (target: SocialTarget) => void; onrepost: () => void; onquote: () => void; oncomment: (text: string, parentId?: string) => boolean;
         onreact: () => void; oncancel: () => void; ondelete: () => void;
     } = $props()
     let commentsOpen = $state(false)
-    let deleteOpen = $state(false)
+    let pendingDeletion = $state.raw<SocialPost>()
+    const canDelete = $derived(ownsPublication(post, deletionAuthor === undefined ? you : deletionAuthor))
+    $effect(() => {
+        if (!canDelete || pendingDeletion !== post) pendingDeletion = undefined
+    })
+    function confirmDelete() {
+        if (!canDelete || pendingDeletion !== post) return
+        pendingDeletion = undefined
+        ondelete()
+    }
     let commentFailed = $state(false)
     let commentInput = $state<HTMLTextAreaElement>()
     let handle = $derived(targets.find(target => target.id === post.author.id)?.handle ?? '')
@@ -40,12 +56,23 @@
     <div class="ew-post-heading">
         <button class="ew-avatar-button" aria-label={`View ${post.author.name}'s profile`} onclick={() => profile(post.author)}><SocialAvatar name={post.author.name} image={post.author.image} size={44} /></button>
         <div class="ew-grow"><button class="ew-post-name" onclick={() => profile(post.author)}>{post.author.name}</button><small>@{handle} · <time datetime={new Date(post.createdAt).toISOString()}>{new Date(post.createdAt).toLocaleString('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time> · {post.visibleToActorIds ? 'My circle' : 'Public'}</small></div>
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape bubbles from the native summary and menu buttons.) -->
-        <details class="ew-menu" onkeydown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}><summary aria-label="Post options"><MoreHorizontal size={20} /></summary><div><button onclick={event => { deleteOpen = true; event.currentTarget.closest('details')?.removeAttribute('open') }}>Delete post</button></div></details>
+        {#if canDelete || isLegacyPublication(post)}
+            <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape bubbles from the native summary and menu buttons.) -->
+            <details class="ew-menu" onkeydown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}>
+                <summary aria-label="Post options"><MoreHorizontal size={20} /></summary>
+                <div>
+                    {#if canDelete}
+                        <button onclick={event => { pendingDeletion = post; event.currentTarget.closest('details')?.removeAttribute('open') }}>Delete post</button>
+                    {:else}
+                        <p class="p-2 text-xs">This older post has no verifiable persona ID. It can’t be deleted from the Feed.</p>
+                    {/if}
+                </div>
+            </details>
+        {/if}
     </div>
     <p class="ew-post-body"><SocialText text={post.text} {targets} {onprofile} /></p>
     {#if post.quote}<div class="ew-quote-card"><button class="ew-post-name" onclick={() => post.quote && profile(post.quote.author)}>{post.quote.author.name}</button><small>Quoted post</small><p><SocialText text={post.quote.text} {targets} {onprofile} /></p></div>{/if}
-    {#if deleteOpen}<div class="ew-inline-confirm" role="group" aria-label="Delete this post?"><p>Delete this post and its thread? Reposts will show that the original is unavailable.</p><button class="ew-button" onclick={ondelete}>Delete</button><button class="ew-button" onclick={() => deleteOpen = false}>Keep post</button></div>{/if}
+    {#if canDelete && pendingDeletion === post}<div class="ew-inline-confirm" role="group" aria-label="Delete this post?"><p>Delete this post and its thread? Reposts will show that the original is unavailable.</p><button class="ew-button" onclick={confirmDelete}>Delete</button><button class="ew-button" onclick={() => pendingDeletion = undefined}>Keep post</button></div>{/if}
     <div class="ew-post-actions">
         <button aria-label={post.liked ? 'Unlike' : 'Like'} aria-pressed={post.liked} class:ew-accent={post.liked} onclick={() => post.liked = !post.liked}><Heart size={18} fill={post.liked ? 'currentColor' : 'none'} />{Number(post.liked) + post.responses.filter(response => response.reaction === 'like' || response.reaction === 'love').length}</button>
         <button aria-expanded={commentsOpen} onclick={() => commentsOpen = !commentsOpen}><MessageCircle size={18} />{comments.length}<span>Comment</span></button>
@@ -54,7 +81,10 @@
         <button class="ew-action-end" aria-label="Open comments" onclick={() => commentsOpen = true}><ArrowUpRight size={17} /></button>
     </div>
     {#if post.responses.length}<div class="ew-reactions">{#each post.responses as response (response.id)}{#if response.reaction !== 'none'}<button onclick={() => profile({ id: `character:${response.actor.characterId}`, name: response.actor.name })}>{response.reaction === 'love' ? '♥' : response.reaction === 'curious' ? '✧' : '♡'} {response.actor.name}</button>{/if}{/each}</div>{/if}
-    <div class="ew-generation-line">{#if busy}<span>Inviting reactions…</span><button onclick={oncancel}>Cancel</button>{:else if eligible}<button disabled={!canGenerate} onclick={onreact}><Sparkles size={14} />Invite character reactions</button><small>Up to {eligible} × {maxResponse ?? '—'} tokens</small>{:else}<small>No new reactions to invite</small>{/if}</div>
+    {#if advanced}
+        <div class="ew-generation-line">{#if busy}<span>Inviting reactions…</span><button onclick={oncancel}>Cancel</button>{:else if eligible}<button disabled={!canGenerate} onclick={onreact}><Sparkles size={14} />Invite character reactions</button><small>Up to {eligible} × {maxResponse ?? '—'} tokens</small>{:else}<small>No new reactions to invite</small>{/if}</div>
+        {#if activity && !repost}<WorldSocialActivity {...activity} />{/if}
+    {/if}
     {#if commentsOpen}
         <div class="ew-comment-thread">
             {#each thread as { comment, depth } (comment.id)}
