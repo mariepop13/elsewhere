@@ -3,18 +3,21 @@
 .world-private .world-native-engine .world-chat-message[data-world-role] {
     --world-chat-action-ink: color-mix(in srgb, var(--world-muted, var(--risu-theme-textcolor2)) 80%, var(--world-text, var(--risu-theme-textcolor)));
     --world-chat-link-ink: color-mix(in srgb, var(--world-mint, var(--risu-theme-action-primary)) 80%, var(--world-text, var(--risu-theme-textcolor)));
+    --world-chat-inline-padding: clamp(12px, 3vw, 24px);
+    --world-chat-row-gap: 10px;
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: var(--world-chat-row-gap);
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    padding: 8px clamp(12px, 3vw, 24px);
+    margin-block: 0;
+    padding: 10px var(--world-chat-inline-padding) 2px;
     color: var(--world-text, var(--risu-theme-textcolor));
 }
 /* The native chat row centers content by default. World anchors actual
    messages to opposite edges without changing neutral or branch rows. */
-.world-private .world-native-engine .world-chat-message[data-world-role="char"]:has(> .world-message-content > .world-message-bubble) {
+.world-private .world-native-engine .world-chat-message[data-world-role="char"]:has(> .world-message-content > .world-message-line) {
     justify-content: flex-start;
 }
 .world-private .world-native-engine .world-chat-message[data-world-role="user"] {
@@ -44,7 +47,7 @@
 }
 /* Only actual user/character bodies receive compact bubbles. Neutral rows
    omit world-message-bubble, so comments/branches/empty rows stay full width. */
-.world-private .world-native-engine .world-chat-message:is([data-world-role="char"], [data-world-role="user"]) > .world-message-content:has(> .world-message-bubble) {
+.world-private .world-native-engine .world-chat-message:is([data-world-role="char"], [data-world-role="user"]) > .world-message-content:has(> .world-message-line) {
     flex: 0 1 auto;
     max-width: 83%;
 }
@@ -62,15 +65,25 @@
     color: var(--world-text, var(--risu-theme-textcolor));
     font-weight: 600;
 }
-.world-private .world-native-engine .world-chat-message[data-world-role="user"] > .world-message-content:has(> .world-message-bubble) > .world-message-meta {
+.world-private .world-native-engine .world-chat-message[data-world-role="user"] > .world-message-content:has(> .world-message-line) > .world-message-meta {
     flex-direction: row-reverse;
     text-align: end;
 }
-.world-private .world-native-engine .world-chat-message[data-world-role="user"] > .world-message-content:has(> .world-message-bubble) .world-message-more {
-    margin-inline: 0 auto;
+.world-private .world-native-engine .world-message-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 3px;
+}
+.world-private .world-native-engine .world-chat-message[data-world-role="user"] .world-message-line {
+    flex-direction: row-reverse;
+}
+.world-private .world-native-engine .world-message-line > .world-message-more {
+    flex: 0 0 44px;
+    margin: 0;
 }
 .world-private .world-native-engine .world-message-bubble {
     min-width: 0;
+    min-height: 44px;
     max-width: 100%;
     box-sizing: border-box;
     padding: 10px 13px;
@@ -86,6 +99,22 @@
 .world-private .world-native-engine .world-chat-message[data-world-role="user"] .world-message-bubble {
     border-radius: 16px 16px 4px 16px;
     background: color-mix(in srgb, var(--world-mint, var(--risu-theme-action-primary)) 18%, var(--world-panel, var(--risu-theme-surface-elevated)));
+}
+.world-private .world-native-engine .world-message-time:not([hidden]) {
+    display: block;
+    margin: 0 3px 2px;
+    color: var(--world-chat-action-ink);
+    font-size: 0.75rem;
+}
+.world-private .world-native-engine .world-chat-message[data-world-role="user"] .world-message-time {
+    text-align: end;
+}
+.world-private .world-native-engine .world-message-time-available {
+    position: relative;
+}
+.world-private .world-native-engine .world-message-bubble:has(> .world-message-time-toggle:focus-visible) {
+    outline: 2px solid var(--risu-theme-focus, var(--world-mint));
+    outline-offset: 1px;
 }
 .world-private .world-native-engine .world-message-bubble .chattext {
     display: block;
@@ -144,7 +173,6 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 2px;
-    margin-top: 4px;
     color: var(--world-chat-action-ink);
 }
 /* iconButtons returns nested flex wrappers; wrap them without changing guards. */
@@ -202,20 +230,28 @@
 }
 @media (max-width: 640px) {
     .world-private .world-native-engine .world-chat-message[data-world-role] {
-        padding-block: 6px;
-        gap: 8px;
+        --world-chat-row-gap: 8px;
     }
-    .world-private .world-native-engine .world-chat-message:is([data-world-role="char"], [data-world-role="user"]) > .world-message-content:has(> .world-message-bubble) {
+    .world-private .world-native-engine .world-chat-message:is([data-world-role="char"], [data-world-role="user"]) > .world-message-content:has(> .world-message-line) {
         max-width: calc(100% - 40px);
     }
     .world-private .world-native-engine .world-message-bubble { padding: 10px 11px; }
-    .world-private .world-native-engine .world-chat-message:is([data-world-role="char"], [data-world-role="user"]) > .world-message-content:only-child:has(> .world-message-bubble) {
+    .world-private .world-native-engine .world-chat-message:is([data-world-role="char"], [data-world-role="user"]) > .world-message-content:only-child:has(> .world-message-line) {
         max-width: 100%;
     }
     .world-private .world-native-engine .composer-region textarea.text-input-area {
         margin-inline: 4px;
         padding-inline: 10px;
     }
+}
+.world-private .world-native-engine .world-chat-message.world-message-continuation {
+    padding-block: 2px;
+}
+.world-private .world-native-engine .world-message-indent[data-world-role="char"] {
+    padding-inline-start: calc(var(--world-chat-inline-padding) + 32px + var(--world-chat-row-gap));
+}
+.world-private .world-native-engine .world-message-indent[data-world-role="user"] {
+    padding-inline-end: calc(var(--world-chat-inline-padding) + 32px + var(--world-chat-row-gap));
 }
 @media (prefers-reduced-motion: reduce) {
     .world-private .world-native-engine .world-message-actions button { transition: none; }

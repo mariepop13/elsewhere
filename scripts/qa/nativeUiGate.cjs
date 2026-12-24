@@ -111,6 +111,11 @@ async function run() {
 
         const checkpoint = name => { assert.deepEqual(errors, [], 'JavaScript error'); assert.deepEqual(unexpected, [], 'Unplanned network request'); passed.push(name); console.log('PASS', name); };
         const nav = async name => {
+            if (name === 'Library' && !await page.locator('nav:visible').getByRole('button', { name: /^Library/ }).count()) {
+                await nav('Settings');
+                await page.getByRole('button', { name: 'Library', exact: true }).click();
+                return;
+            }
             const desktop = page.locator('.world-shell-navigation').getByRole('button', { name: new RegExp('^' + name) });
             await (await desktop.isVisible() ? desktop : page.locator('.world-shell-bottomnav').getByRole('button', { name: new RegExp('^' + name) })).click();
         };
@@ -160,6 +165,33 @@ async function run() {
         assert.equal(await privateChat.locator('.world-chat-message[data-chat-index]').count(), before);
         await action(2, 'Remove'); await page.getByRole('button', { name: 'YES', exact: true }).click();
         await page.waitForFunction(expected => document.querySelectorAll('.world-chat-message[data-chat-index]').length === expected, before - 1);
+        // Removing the intervening user message joins two consecutive replies.
+        await row(2).getByText('Fixture regular reply', { exact: false }).waitFor();
+        await row(1).locator('.world-message-profile').waitFor();
+        await row(2).locator('.world-message-meta').waitFor({ state: 'hidden' });
+        assert.equal(await row(2).locator('.world-message-avatar:visible').count(), 0);
+        await row(2).getByRole('button', { name: /Message actions/ }).waitFor();
+        checkpoint('Consecutive replies share one profile and retain individual actions');
+        const firstBubble = row(1).locator('.world-message-bubble');
+        const nextBubble = row(2).locator('.world-message-bubble');
+        const firstBox = await firstBubble.boundingBox();
+        const nextBox = await nextBubble.boundingBox();
+        const gap = nextBox.y - firstBox.y - firstBox.height;
+        assert(gap >= 0 && gap <= 6, 'Unexpected gap between replies: ' + gap);
+        const messageTime = row(2).locator('.world-message-time');
+        assert.equal(await row(-1).getByRole('button', { name: /message time/i }).count(), 0);
+        await nextBubble.click();
+        await messageTime.waitFor();
+        assert.equal(await messageTime.getAttribute('datetime'), new Date(4).toISOString());
+        await nextBubble.click();
+        await messageTime.waitFor({ state: 'hidden' });
+        const timeControl = nextBubble.getByRole('button', { name: /message time/i });
+        await timeControl.press('Enter');
+        await messageTime.waitFor();
+        await timeControl.press('Space');
+        await messageTime.waitFor({ state: 'hidden' });
+        assert(await timeControl.evaluate(button => button === document.activeElement));
+        checkpoint('Compact replies toggle their stored time and the greeting has no fabricated time');
         await action(2, 'Regenerate reply'); await privateChat.getByText('Fixture regenerated reply', { exact: false }).waitFor();
         assert.equal(providerRequests.length, 1);
         checkpoint('Message deletion cancel/confirm and regular reply regeneration have meaningful outcomes');

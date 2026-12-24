@@ -1,3 +1,4 @@
+import { generatedMessageTiming, type RerollMessageTimestamp } from './chatRegeneration';
 import { selectionForModel, validateTokenBudget } from '../model/tokenCapabilities';
 import { loadTokenCapabilities } from '../model/tokenCapabilities.svelte';
 import { get, writable } from "svelte/store";
@@ -105,6 +106,8 @@ export async function sendChat(chatProcessIndex = -1,arg:{
     usedContinueTokens?:number,
     preview?:boolean
     previewPrompt?:boolean
+    worldMessageMode?: 'new' | 'reroll'
+    worldRerollTimestamps?: readonly RerollMessageTimestamp[]
 } = {}):Promise<boolean> {
 
     chatProcessStage.set(0)
@@ -320,7 +323,9 @@ export async function sendChat(chatProcessIndex = -1,arg:{
             for(let i=0;i<order.length;i++){
                 const r = await sendChat(order[i].index, {
                     chatAdditonalTokens: caculatedChatTokens,
-                    signal: abortSignal
+                    signal: abortSignal,
+                    worldMessageMode: arg.worldMessageMode,
+                    worldRerollTimestamps: arg.worldRerollTimestamps
                 })
                 if(!r){
                     return false
@@ -1567,6 +1572,11 @@ export async function sendChat(chatProcessIndex = -1,arg:{
         return true
     }
 
+    const messageTiming = generatedMessageTiming(
+        arg.worldMessageMode,
+        arg.worldRerollTimestamps,
+        nowChatroom.type === 'group' ? currentChar.chaId : undefined,
+    )
     let result = ''
     let emoChanged = false
     let resendChat = false
@@ -1592,7 +1602,7 @@ export async function sendChat(chatProcessIndex = -1,arg:{
                 role: 'char',
                 data: "",
                 saying: currentChar.chaId,
-                time: Date.now(),
+                ...messageTiming.initial(),
                 generationInfo,
                 promptInfo,
                 chatId: generationId,
@@ -1746,6 +1756,12 @@ export async function sendChat(chatProcessIndex = -1,arg:{
             return false
         }
 
+        if (arg.worldMessageMode === 'new' && !arg.continue && receivedStreamingResult) {
+            const chat = DBState.db.characters[selectedChar].chats[selectedChat]
+            const output = chat.message[findMessageIndexByChatId(chat, outputMessageId)]
+            if (output) messageTiming.finalize(DBState.db, output)
+        }
+
         addRerolls(generationId, Object.values(lastResponseChunk))
 
         DBState.db.characters[selectedChar].chats[selectedChat] = runCurrentChatFunction(DBState.db.characters[selectedChar].chats[selectedChat])
@@ -1807,11 +1823,13 @@ export async function sendChat(chatProcessIndex = -1,arg:{
             result = inlayResult.text
             emoChanged = result2.emoChanged
             if(i === 0 && arg.continue){
+                const previousMessage = DBState.db.characters[selectedChar].chats[selectedChat].message[msgIndex]
                 DBState.db.characters[selectedChar].chats[selectedChat].message[msgIndex] = {
                     role: 'char',
                     data: result,
                     saying: currentChar.chaId,
-                    time: Date.now(),
+                    time: arg.worldMessageMode === undefined ? Date.now() : previousMessage.time,
+                    ...(previousMessage.worldMinutes === undefined ? {} : { worldMinutes: previousMessage.worldMinutes }),
                     generationInfo,
                     promptInfo,
                     chatId: generationId,
@@ -1824,16 +1842,18 @@ export async function sendChat(chatProcessIndex = -1,arg:{
                 outputMessageId = DBState.db.characters[selectedChar].chats[selectedChat].message[msgIndex]?.chatId
             }
             else if(i===0){
-                DBState.db.characters[selectedChar].chats[selectedChat].message.push({
+                const messages = DBState.db.characters[selectedChar].chats[selectedChat].message
+                messages.push({
                     role: msg[0],
                     data: result,
                     saying: currentChar.chaId,
-                    time: Date.now(),
+                    ...messageTiming.initial(),
                     generationInfo,
                     promptInfo,
                     chatId: generationId,
                 })
-                const ind = DBState.db.characters[selectedChar].chats[selectedChat].message.length - 1
+                const ind = messages.length - 1
+                if (!abortSignal.aborted) messageTiming.finalize(DBState.db, messages[ind])
                 if(inlayResult.promise){
                     const p = await inlayResult.promise
                     DBState.db.characters[selectedChar].chats[selectedChat].message[ind].data = p
@@ -1889,7 +1909,8 @@ export async function sendChat(chatProcessIndex = -1,arg:{
             chatAdditonalTokens: arg.chatAdditonalTokens,
             continue: true,
             signal: abortSignal,
-            usedContinueTokens: resultTokens
+            usedContinueTokens: resultTokens,
+            worldMessageMode: arg.worldMessageMode
         })
     }
 
@@ -1930,7 +1951,8 @@ export async function sendChat(chatProcessIndex = -1,arg:{
         
         doingChat.set(false)
         return await sendChat(chatProcessIndex, {
-            signal: abortSignal
+            signal: abortSignal,
+            worldMessageMode: arg.worldMessageMode
         })
     }
 
