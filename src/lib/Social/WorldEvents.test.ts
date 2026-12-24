@@ -15,10 +15,10 @@ function click(label: string) {
     button(label).click()
     flushSync()
 }
-function draft() {
-    view = mount(Fixture, { target: document.body })
+function draft(withClock = false) {
+    view = mount(Fixture, { target: document.body, props: { withClock } })
     flushSync()
-    click('New event')
+    click(withClock ? 'Manual entry' : 'New event')
     const fields = Array.from(document.querySelectorAll('textarea'))
     for (const [i, value] of ['A new neighbor arrives', 'Offer some tea'].entries()) {
         fields[i].value = value
@@ -42,6 +42,32 @@ describe('World events drafts and journal', () => {
         expect(document.querySelector('details')?.textContent).not.toContain('Offer some tea')
         expect(document.querySelector('summary')?.textContent).toContain('Lou')
         expect(document.querySelector('dialog')?.open).toBe(false)
+    })
+
+    it('schedules, postpones and resolves a private reminder on the world clock', () => {
+        draft(true)
+        click('Confirm decision')
+        expect(document.querySelector('li')?.textContent).toContain('Private reminder')
+        click('In 1 hour')
+        expect(document.querySelector('li')?.textContent).toContain('Day 1 · 01:00')
+        const fixture = view as { advance: (minutes: number) => void; switchPersona: () => void }
+        fixture.advance(60)
+        flushSync()
+        expect(document.body.textContent).toContain('Reminders due (1)')
+        click('Postpone 1 day')
+        expect(document.querySelector('li')?.textContent).toContain('Day 2 · 01:00')
+        fixture.advance(1500)
+        flushSync()
+        const note = document.querySelector<HTMLTextAreaElement>('li textarea')!
+        note.value = 'We became friends'
+        note.dispatchEvent(new Event('input', { bubbles: true }))
+        flushSync()
+        click('Save and resolve')
+        expect(document.querySelector('li')?.textContent).toContain('Reminder completed · We became friends')
+        expect(document.querySelector('output')?.textContent).toBe('1')
+        fixture.switchPersona()
+        flushSync()
+        expect(document.body.textContent).not.toContain('We became friends')
     })
 
     it('keeps edits in the preview and discards them when closed', () => {
