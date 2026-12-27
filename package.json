@@ -20,6 +20,7 @@
     "sync": "node electron/sync",
     "electron": "node electron/dist/electron",
     "hono:build": "vite build --sourcemap && node server/hono/src/utils/postbuild.js",
+    "test:browser": "node qa/worldEventsGate.cjs",
     "test:native-ui": "node scripts/qa/nativeUiGate.cjs"
   },
   "dependencies": {
@@ -116,6 +117,7 @@
     "fast-check": "^4.5.3",
     "happy-dom": "^20.1.0",
     "internal-ip": "^7.0.0",
+    "playwright": "1.66.1",
     "postcss": "^8.5.6",
     "source-map": "^0.7.6",
     "svelte": "^5.56.8",

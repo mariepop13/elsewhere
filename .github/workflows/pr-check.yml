@@ -12,12 +12,14 @@ jobs:
   typecheck:
     name: Linux / Test
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
-      pull-requests: write
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: install pnpm
         uses: pnpm/action-setup@v4
@@ -37,6 +39,14 @@ jobs:
 
       - name: Build
         run: pnpm build
+        env:
+          VITE_ELSEWHERE_USAGE_MODE: private-local
 
       - name: Run tests
         run: pnpm test
+
+      - name: Install Chromium for browser smoke tests
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run fixture-based browser smoke test
+        run: pnpm test:browser
