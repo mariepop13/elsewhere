@@ -123,6 +123,8 @@ function fixture() {
 }
 module.exports = { fixture }
 
+module.exports = { fixture }
+
 async function run() {
     const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
     const { server, storage, calls, actions, reactions } = fixture()

@@ -36,7 +36,7 @@
     {#if target}
         <div class="ew-profile-cover"><span>{target.characterId ? 'Character profile' : 'Your profile'}</span><button class="ew-icon" aria-label="Close profile" onclick={onclose}><X size={20} /></button></div>
         <div class="ew-profile-content"><SocialAvatar name={target.name} image={target.image} size={80} /><h2 id="social-profile-heading">{target.name}</h2>{#if target.handle}<p class="ew-muted">@{target.handle}</p>{/if}<p class="ew-profile-bio">{target.publicProfile || 'No public profile added yet.'}</p>
-            <div class="ew-profile-stats"><span><strong>{posts}</strong> public posts</span></div>
+            <div class="ew-profile-stats"><span><strong>{posts}</strong> public {posts === 1 ? 'post' : 'posts'}</span></div>
             {#if target.characterId}<div class="ew-actions"><button class="ew-button ew-primary" onclick={() => target?.characterId && onmessage(target.characterId)}><MessageCircle size={16} />Message</button></div>
                 {#if publicFacts}<section aria-label="Public starting facts"><h3>Known in this world</h3><p class="ew-profile-bio">{publicFacts}</p></section>{/if}
                 {#if advanced}{#key contextKey}<WorldRelationships {feed} characterId={target.characterId} {personaId} {onpost} /><SocialRelationships {feed} characterId={target.characterId} {personaId} {onpost} />{/key}{/if}

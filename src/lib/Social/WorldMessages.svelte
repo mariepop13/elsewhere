@@ -62,7 +62,11 @@
                 {/if}
             </article>
         {:else}
-            <p class="py-12 text-center text-textcolor2">{search ? 'No matching conversations.' : 'Your existing conversations will appear here.'}</p>
+            <p class="py-12 text-center text-textcolor2">
+                {#if search}No matching conversations.
+                {:else if filter === 'groups'}No group conversations yet. Choose All to see your other conversations.
+                {:else}Your existing conversations will appear here.{/if}
+            </p>
         {/each}
     </div>
 </section>
