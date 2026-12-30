@@ -20,7 +20,7 @@
     "sync": "node electron/sync",
     "electron": "node electron/dist/electron",
     "hono:build": "vite build --sourcemap && node server/hono/src/utils/postbuild.js",
-    "test:browser": "node qa/worldEventsGate.cjs",
+    "test:browser": "node qa/worldEventsGate.cjs && node qa/foldSocial.cjs",
     "test:native-ui": "node scripts/qa/nativeUiGate.cjs"
   },
   "dependencies": {

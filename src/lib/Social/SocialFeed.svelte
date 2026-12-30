@@ -520,11 +520,12 @@
                     {/if}
                 </div></div>
             {:else if page === 'Profile'}
+                {@const postCount = feed.posts.filter(post => post.author.id === author.id).length}
                 <div class="world-page-scroll"><div class="ew-page">
                     <div class="ew-panel">
                         <SocialAvatar name={author.name} image={author.image} size={60} />
                         <h2>{author.name}</h2>
-                        <p>{feed.posts.filter(post => post.author.id === author.id).length} posts</p>
+                        <p>{postCount} {postCount === 1 ? 'post' : 'posts'}</p>
                         <button class="ew-button" onclick={() => openProfile(author.id)}>View profile</button>
                     </div>
                     <div class="ew-panel ew-neighbors">

@@ -116,6 +116,15 @@
     outline: 2px solid var(--risu-theme-focus, var(--world-mint));
     outline-offset: 1px;
 }
+/* Native chat typography otherwise keeps the global palette in a light world. */
+.world-shell-light .world-private .world-message-bubble .chattext {
+    --FontColorStandard: var(--world-text);
+    --FontColorBold: var(--world-text);
+    --FontColorItalic: var(--world-chat-action-ink);
+    --FontColorItalicBold: var(--world-chat-action-ink);
+    --FontColorQuote1: var(--world-chat-action-ink);
+    --FontColorQuote2: var(--world-chat-action-ink);
+}
 .world-private .world-native-engine .world-message-bubble .chattext {
     display: block;
     min-width: 0;
