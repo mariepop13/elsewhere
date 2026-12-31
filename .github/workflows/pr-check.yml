@@ -41,6 +41,7 @@ jobs:
         run: pnpm build
         env:
           VITE_ELSEWHERE_USAGE_MODE: private-local
+          VITE_ELSEWHERE_NATIVE_SCENE_PROTOTYPE: "1"
 
       - name: Run tests
         run: pnpm test
@@ -50,3 +51,6 @@ jobs:
 
       - name: Run fixture-based browser smoke test
         run: pnpm test:browser
+
+      - name: Run authored World Events browser test
+        run: node qa/worldNativePrototype.cjs
