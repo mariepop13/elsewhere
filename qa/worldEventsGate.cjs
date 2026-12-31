@@ -18,13 +18,14 @@ const types = {
     '.webp': 'image/webp',
 }
 
-function fixture() {
+function fixture(prepare = () => {}) {
     const db = makeDatabase()
     db.username = db.personas[0].name = 'Mira'
     db.personas.push({ id: 'fixture-jo', name: 'Jo', icon: '', personaPrompt: '' })
     db.socialFeed.publicWorld = 'Les Écluses, au café du quai.'
     db.characters[0].name = db.socialFeed.cast[0].name = 'Noé'
     db.socialFeed.cast[0].publicProfile = 'Musicien au café.'
+    prepare(db)
     const storage = new Map([['database/database.bin', encodeDatabase(db)]])
     const calls = []
     const actions = ['Je chante avec Noé.', 'Je décline son invitation.', 'Je propose une répétition.']

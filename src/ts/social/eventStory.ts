@@ -147,12 +147,18 @@ export function commitStory(
     response: string,
     result: StoryResult,
     updateWorld?: StoryWorld,
+    authoredDecision?: { id: string; choiceId: string },
 ) {
     const actor = eventActors(feed).find((item) => item.characterId === actorId)
     if (!actor || !response.trim() || response.length > MAX_EVENT_RESPONSE) return 'unavailable'
+    if (authoredDecision && feed.worldEventJournal?.some(item => item.id === authoredDecision.id)) return 'duplicate'
     if (feed.posts.some((item) => normalizedPost(item.text) === normalizedPost(result.post))) return 'duplicate'
     const entry = prepareWorldEvent(persona.id, situation, result.state, response)
     if (!entry) return 'unavailable'
+    if (authoredDecision) {
+        entry.id = authoredDecision.id
+        entry.authoredChoiceId = authoredDecision.choiceId
+    }
     const post = createSocialPost(
         { id: 'character:' + actorId, characterId: actorId, name: actor.name, image: actor.image },
         result.post,
